@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } 
 import { X } from "lucide-react";
 import type { ProbePayload, ProbeServer } from "./types";
 import { triISPRows } from "./tri-isp";
-import { detailRanges, type DetailRange } from "./emerald-model";
+import { cfsmDetailRanges, detailRanges, type DetailRange } from "./emerald-model";
 import { average, pingHistoryRows, pingSampleTooltip, pingSummary, pingTone, smoothPingRows, validLatency, validLoss } from "./emerald-ping";
 import { latestReturnRoute } from "./telemetry-display";
 import { usePingHistory } from "./use-ping-history";
@@ -13,12 +13,12 @@ type PingBar = { time?: number; latency?: number; loss?: number; tooltip?: strin
 export function PingSummaryLayout({ carrier, children, compact = false }: { carrier?: ReactNode; children?: ReactNode; compact?: boolean }) {
   return <div className={`emerald-ping${compact ? " compact" : ""}`}><div className="fact-row"><span>三网</span><i /><span className="carrier-values">{carrier}</span></div>{children}</div>;
 }
-export function PingPanels({ name, bars, latency, loss, onOpen, loading, error, client = false, latencyText, zeroMissing = false, clientFailureRate = false, latencyFailed = false }: {
+export function PingPanels({ name, bars, latency, loss, onOpen, loading, error, client = false, latencyText, zeroMissing = false, clientFailureRate = false, latencyFailed = false, probeFailureRate = false }: {
   name: string; bars: PingBar[]; latency?: number; loss?: number; onOpen: () => void;
-  loading?: boolean; error?: string; client?: boolean; latencyText?: string; zeroMissing?: boolean; clientFailureRate?: boolean; latencyFailed?: boolean;
+  loading?: boolean; error?: string; client?: boolean; latencyText?: string; zeroMissing?: boolean; clientFailureRate?: boolean; latencyFailed?: boolean; probeFailureRate?: boolean;
 }) {
   return <div className="ping-panels">{(["latency", "loss"] as const).map(metric => {
-    const label = metric === "latency" ? latencyFailed ? "延迟 · 失败" : "延迟" : clientFailureRate ? "测速失败率" : "丢包";
+    const label = metric === "latency" ? latencyFailed ? "延迟 · 失败" : "延迟" : probeFailureRate ? "探测失败率" : clientFailureRate ? "测速失败率" : "丢包";
     const value = metric === "latency" ? latency : loss;
     const unavailable = client && metric === "loss" && !clientFailureRate;
     const placeholder = zeroMissing && (unavailable || (value === undefined && !latencyText));
@@ -47,7 +47,7 @@ export function EmeraldPingSummary({ server, index = 0, tri, onOpen, compact = f
       const value = row.series && server.online && validLatency(row.series.current_ms) && validLoss(row.series.loss_pct) && row.series.loss_pct < 100 ? row.series.current_ms : undefined;
       return <span key={index} title={`${row.label}${row.series?.label && row.series.label !== row.label ? ` · ${row.series.label}` : ""}：${value === undefined ? "无响应或未上报" : `${Math.round(value)} ms`}`} className={`ping-text ${pingTone(value, "latency")}`}>{index > 0 && <b> · </b>}{value === undefined ? "—" : `${Math.round(value)}ms`}</span>;
     })}>
-    {!compact && <PingPanels name={server.name || "节点"} bars={stats.bars} latency={stats.latency} loss={stats.loss} onOpen={onOpen} loading={loading} error={error} />}
+    {!compact && <PingPanels name={server.name || "节点"} bars={stats.bars} latency={stats.latency} loss={stats.loss} onOpen={onOpen} loading={loading} error={error} probeFailureRate={!!server.cfsm_id} />}
   </PingSummaryLayout>;
 }
 export function PingHistory({ server, index, showRoutes = false }: { server: ProbeServer; index: number; showRoutes?: boolean }) {
@@ -58,13 +58,14 @@ export function PingHistory({ server, index, showRoutes = false }: { server: Pro
   const [loss, setLoss] = useState(true);
   const [smooth, setSmooth] = useState(false);
   const series = response?.all_series || [];
-  const rows = useMemo(() => pingHistoryRows(response, Number.parseInt(range)), [response, range]);
+  const rows = useMemo(() => pingHistoryRows(response, Number.parseInt(range) * (range.endsWith("d") ? 24 : 1)), [response, range]);
   const lines = series.flatMap((item, position) => hidden.includes(item.key || item.label) ? [] : [{ key: `latency${position}`, name: item.label, color: colors[position % colors.length] }]);
   const displayed = useMemo(() => smooth ? smoothPingRows(rows, series.map((_, position) => `latency${position}`)) : rows, [rows, smooth, series]);
   const markers = loss ? series.flatMap((item, position) => hidden.includes(item.key || item.label) ? [] : rows.filter(row => row[`loss${position}`] !== null && row[`loss${position}`]! > 0).map(row => ({ time: row.time!, color: colors[position % colors.length] }))) : [];
   const lossKeys = Object.fromEntries(series.map((_, position) => [`latency${position}`, `loss${position}`]));
   return <section className="ping-history" aria-label={`${server.name || "节点"}延迟历史`}>
-    <div className="ping-history-tools"><div className="range-selector" role="group" aria-label="延迟历史时间范围">{detailRanges.map(option => <button key={option} aria-pressed={range === option} onClick={() => setRange(option)}>{option.toUpperCase()}</button>)}</div><div className="ping-actions"><button onClick={() => setHidden([])}>全选</button><button onClick={() => setHidden(series.map(item => item.key || item.label))}>全不选</button></div></div>
+    <div className="ping-history-tools"><div className="range-selector" role="group" aria-label="延迟历史时间范围">{(server.cfsm_id ? cfsmDetailRanges : detailRanges).map(option => <button key={option} aria-pressed={range === option} onClick={() => setRange(option)}>{option.toUpperCase()}</button>)}</div><div className="ping-actions"><button onClick={() => setHidden([])}>全选</button><button onClick={() => setHidden(series.map(item => item.key || item.label))}>全不选</button></div></div>
+    {server.cfsm_id && <p>三网结果为 Agent 最近探测窗口的 RTT 与失败率；长范围显示每个时间段的最后一次上报。</p>}
     {error && <p className="notice error" role="status">{error}</p>}
     <div className="ping-targets">{series.map((item, position) => {
       const key = item.key || item.label;
@@ -72,7 +73,7 @@ export function PingHistory({ server, index, showRoutes = false }: { server: Pro
       const packetLoss = average(rows.map(row => row[`loss${position}`]));
       return <button key={key} aria-pressed={!hidden.includes(key)} onClick={() => setHidden(hidden.includes(key) ? hidden.filter(value => value !== key) : [...hidden, key])} title={`最新：${server.online && validLatency(item.current_ms) && validLoss(item.loss_pct) && item.loss_pct < 100 ? `${Math.round(item.current_ms)} ms` : "无响应或未上报"}；均值按当前范围有效采样计算`}><strong><i style={{ background: colors[position % colors.length] }} /><span className="ping-target-name">{item.label}</span>{showRoutes && <PingRouteLabel server={server} isp={item.isp} />}</strong><span>{latency === undefined ? "—" : `${Math.round(latency)}ms`} · {packetLoss === undefined ? "—" : `${packetLoss.toFixed(2)}%`}</span></button>;
     })}</div>
-    <div className="ping-actions"><button aria-pressed={delay} onClick={() => setDelay(!delay)}>延迟</button><button aria-pressed={loss} onClick={() => setLoss(!loss)}>丢包</button><button aria-pressed={smooth} onClick={() => setSmooth(!smooth)} title="EWMA α=0.3；保留缺测断点，关闭可查看原始采样">平滑峰值</button></div>
+    <div className="ping-actions"><button aria-pressed={delay} onClick={() => setDelay(!delay)}>延迟</button><button aria-pressed={loss} onClick={() => setLoss(!loss)}>{server.cfsm_id ? "探测失败率" : "丢包"}</button><button aria-pressed={smooth} onClick={() => setSmooth(!smooth)} title="EWMA α=0.3；保留缺测断点，关闭可查看原始采样">平滑峰值</button></div>
     <Suspense fallback={<div className="chart-empty">正在加载图表…</div>}>
       <Trend title="延迟" unit="ms" rows={displayed} lines={lines} loading={loading} error={error} showLines={delay} lossMarkers={markers} lossKeys={lossKeys} hideHeading />
     </Suspense>

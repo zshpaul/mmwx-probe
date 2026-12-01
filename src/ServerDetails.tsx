@@ -1,3 +1,4 @@
+import { cfsmSystemHistory } from "./cfsm-history";
 import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
 import { ArrowLeft, Banknote, CalendarDays, Coins, Cpu, HardDrive, MemoryStick, Monitor, Network, Receipt, Server, Timer, Workflow, type LucideIcon } from "lucide-react";
 import type { ProbeServer } from "./types";
@@ -5,7 +6,7 @@ import { OsIcon, RegionFlag } from "./ServerSymbols";
 import { PingHistory } from "./EmeraldPing";
 import { billableTraffic, trafficUsageLabel } from "./traffic-display";
 import { requestJson } from "./request-json";
-import { bytes, detailRanges, historyRows, isNumber, nodeLocation, percent, priceCards, ratio, requestRange, speed, uptime, type DetailRange, type SystemResponse } from "./emerald-model";
+import { bytes, cfsmDetailRanges, detailRanges, historyRows, isNumber, nodeLocation, percent, priceCards, ratio, requestRange, speed, uptime, type DetailRange, type SystemResponse } from "./emerald-model";
 const Trend = lazy(() => import("./Trend"));
 type InfoItem = { label: string; value?: ReactNode; icon: LucideIcon; wide?: boolean; title?: string; progress?: number; aside?: string };
 function InfoCard({ title, items, layout }: { title: string; items: InfoItem[]; layout: string }) {
@@ -30,7 +31,7 @@ export function ServerDetails({ server, index, updatedAt }: { server: ProbeServe
       if (pending) return;
       pending = true;
       try {
-        const body = await requestJson<SystemResponse>(`/api/series?server=${index}&range=${requestRange(range)}&metric=system`, {
+        const body = server.cfsm_id ? await cfsmSystemHistory(server.cfsm_id, range, controller.signal) : await requestJson<SystemResponse>(`/api/series?server=${index}&range=${requestRange(range)}&metric=system`, {
           signal: controller.signal, cache: "no-store",
         });
         if (!body || body.success === false || !body.series || typeof body.series !== "object" || Object.values(body.series).some(points => points !== undefined && (!Array.isArray(points) || points.some(point => !point || typeof point.t !== "number")))) throw new Error("历史响应格式无效");
@@ -43,9 +44,10 @@ export function ServerDetails({ server, index, updatedAt }: { server: ProbeServe
       }
     };
     void load();
-    const timer = window.setInterval(() => void load(), 30000);
+    const refreshMs = server.cfsm_id && range === "30d" ? 3600000 : server.cfsm_id && range === "7d" ? 600000 : 30000;
+    const timer = window.setInterval(() => void load(), refreshMs);
     return () => { controller.abort(); window.clearInterval(timer); };
-  }, [index, range]);
+  }, [index, range, server.cfsm_id]);
   const rows = useMemo(() => historyRows(history, range), [history, range]);
   const prices = priceCards(server, updatedAt ?? Date.now());
   const present = (current: unknown, ...keys: string[]) => isNumber(current) || keys.some(key => Array.isArray(history?.series?.[key]) && history.series[key]!.length > 0);
@@ -53,19 +55,26 @@ export function ServerDetails({ server, index, updatedAt }: { server: ProbeServe
   const hardware: InfoItem[] = [
     { label: "CPU", value: server.cpu_model ? `${server.cpu_model}${server.cpu_cores ? ` (x${server.cpu_cores})` : ""}` : isNumber(server.cpu_cores) ? `${server.cpu_cores} 核` : undefined, icon: Cpu, wide: true },
     { label: "架构", value: server.arch, icon: Workflow },
+    { label: "GPU", value: Array.isArray(server.gpu_info) && server.gpu_info.length ? JSON.stringify(server.gpu_info) : undefined, icon: Cpu, wide: true },
     { label: "内核", value: server.kernel, icon: Server },
   ];
   const system: InfoItem[] = [
     { label: "操作系统", value: server.os ? <span className="os-value"><OsIcon os={server.os} />{server.os}</span> : undefined, icon: Monitor },
     { label: "运行时间", value: uptime(server.uptime), icon: Timer },
+    { label: "进程数", value: server.process_count, icon: Server },
     { label: "最后上报", value: !server.online && server.last_seen && Number.isFinite(Date.parse(server.last_seen)) ? new Date(server.last_seen).toLocaleString("zh-CN", { hour12: false }) : undefined, icon: Timer },
   ];
   const storage: InfoItem[] = [
     { label: "内存", value: isNumber(server.mem_total) ? bytes(server.mem_total) : undefined, icon: MemoryStick },
     { label: "硬盘", value: isNumber(server.disk_total) ? bytes(server.disk_total) : undefined, icon: HardDrive },
+    { label: "Swap", value: isNumber(server.swap_total) ? `${bytes(server.swap_used)} / ${bytes(server.swap_total)}` : undefined, icon: MemoryStick },
+    { label: "磁盘读写", value: server.disk_io ? `读 ${speed(server.disk_io.read_bps)} / 写 ${speed(server.disk_io.write_bps)}` : undefined, icon: HardDrive },
+    { label: "磁盘 IOPS", value: server.disk_io && isNumber(server.disk_io.read_iops) && isNumber(server.disk_io.write_iops) ? `读 ${server.disk_io.read_iops} / 写 ${server.disk_io.write_iops}` : undefined, icon: HardDrive },
+    { label: "磁盘等待 / 利用率", value: server.disk_io && isNumber(server.disk_io.await_ms) && isNumber(server.disk_io.util) ? `${server.disk_io.await_ms} ms / ${server.disk_io.util}%` : undefined, icon: HardDrive },
   ];
   const network: InfoItem[] = [
     { label: "总流量", value: isNumber(traffic) ? `${bytes(traffic)}${isNumber(server.traffic_limit) && server.traffic_limit > 0 ? ` / ${bytes(server.traffic_limit)}` : ""}` : undefined, icon: Network, title: trafficUsageLabel(server), progress: ratio(traffic, server.traffic_limit), aside: isNumber(server.traffic_used_up) && isNumber(server.traffic_used_down) ? `${bytes(server.traffic_used_up)} / ${bytes(server.traffic_used_down)}` : undefined },
+    { label: "Agent 月度流量", value: isNumber(server.monthly_rx) && isNumber(server.monthly_tx) ? `↓ ${bytes(server.monthly_rx)} / ↑ ${bytes(server.monthly_tx)}` : undefined, icon: Network, title: "Agent 本地月度计数，非套餐账单口径" },
     { label: "网络速率", value: isNumber(server.upload_speed) || isNumber(server.download_speed) ? `↑ ${speed(server.upload_speed)}　↓ ${speed(server.download_speed)}` : undefined, icon: Network },
   ];
   return <main className="detail">
@@ -77,7 +86,8 @@ export function ServerDetails({ server, index, updatedAt }: { server: ProbeServe
       return <article className="price-card" key={card.label} title={card.title}><div><span>{card.label}</span><Icon size={20} /></div><p className={card.tone}><strong>{card.value}{largeCurrency && card.unit && ` ${card.unit.split(" / ")[0]}`}</strong>{card.unit && <small>{largeCurrency ? card.unit.includes(" / ") ? `/ ${card.unit.split(" / ")[1]}` : "" : card.unit}</small>}</p></article>;
     })}</section>}
     <section className="detail-information"><InfoCard title="硬件信息" items={hardware} layout="hardware" /><InfoCard title="系统信息" items={system} layout="system" /><InfoCard title="存储信息" items={storage} layout="storage" /><InfoCard title="网络信息" items={network} layout="network" /></section>
-    <div className="range-selector" role="group" aria-label="历史时间范围">{detailRanges.map(option => <button key={option} aria-pressed={range === option} onClick={() => setRange(option)}>{option.toUpperCase()}</button>)}</div>
+    <div className="range-selector" role="group" aria-label="历史时间范围">{(server.cfsm_id ? cfsmDetailRanges : detailRanges).map(option => <button key={option} aria-pressed={range === option} onClick={() => setRange(option)}>{option.toUpperCase()}</button>)}</div>
+    {server.cfsm_id && (range === "7d" || range === "30d") && <p>长时间范围显示每 10 分钟或每小时最后一次上报；分钟原始记录保留约 30 天。</p>}
     {error && <div role="status" className="notice error">{error}</div>}
     <Suspense fallback={<div className="empty">正在加载图表…</div>}><div className="charts">
       {present(server.cpu_pct, "cpu_pct") && <Trend title="CPU" summary={percent(server.cpu_pct)} unit="%" rows={rows} lines={[{ key: "cpu", name: "CPU", color: "#FF6B6B" }]} loading={loading} error={error} domain={[0, 100]} />}

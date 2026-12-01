@@ -81,7 +81,8 @@ export function priceCards(server: Partial<ProbeServer>, now: number): PriceCard
 }
 
 export const detailRanges = ["1h", "6h", "12h", "24h"] as const;
-export type DetailRange = typeof detailRanges[number];
+export type DetailRange = typeof detailRanges[number] | "7d" | "30d";
+export const cfsmDetailRanges: DetailRange[] = [...detailRanges, "7d", "30d"];
 export const requestRange = (range: DetailRange) => range === "12h" ? "24h" : range;
 export type SystemResponse = {
   success?: boolean;
@@ -100,7 +101,7 @@ export function historyRows(system: SystemResponse | undefined, range: DetailRan
   const keys = ["mem_used", "disk_used", "upload_speed", "download_speed", "tcp_connections", "udp_connections"];
   const maps = Object.fromEntries(keys.map(key => [key, new Map(system?.series?.[key]?.map(point => [point.t, point.value]))]));
   const end = resource.times.at(-1) ?? generated;
-  const start = end - Number.parseInt(range, 10) * 3600;
+  const start = end - Number.parseInt(range, 10) * (range.endsWith("d") ? 86400 : 3600);
   return resource.times.flatMap((time, index) => {
     if (time <= start) return [];
     const row: ChartRow = { time, cpu: isNumber(resource.cpu[index]) ? resource.cpu[index] : null };
