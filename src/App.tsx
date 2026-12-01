@@ -1,5 +1,5 @@
 import { useCfsmNodes } from "./use-cfsm";
-import { probeView } from "./probe-view";
+import { pingSelection, pingSelectionIndex, probeView, type PingSelection } from "./probe-view";
 import { useCallback, useEffect, useState } from "react";
 import { Activity, ArrowUp, ChevronDown, ChevronUp, LayoutGrid, Monitor, Moon, Search, Server, Sun, Table2 } from "lucide-react";
 import { useProbe, applyAppearance, saveColorModePreference, readColorModePreference } from "./use-probe";
@@ -101,7 +101,7 @@ export function App() {
   const [selected, setSelected] = useState(selectedIndex);
   const [search, setSearch] = useState("");
   const [view, setView] = useState("grid");
-  const [pingNode, setPingNode] = useState<number>();
+  const [pingNode, setPingNode] = useState<PingSelection>();
   const [clientDialog, setClientDialog] = useState<string>();
   const { groups: clientGroups, available: clientAvailable, checkedAt: clientCheckedAt } = useClientLatency();
   const [configuredSnapshots, setConfiguredSnapshots] = useState<Record<string, ConfiguredSnapshot>>({});
@@ -125,6 +125,11 @@ export function App() {
     return () => { window.removeEventListener("hashchange", navigate); window.removeEventListener("scroll", scroll); media.removeEventListener("change", followSystem); };
   }, [data?.appearance?.color_mode]);
   const { page, servers } = probeView(data, cfsmServers);
+  const pingIndex = pingSelectionIndex(servers, pingNode);
+  const openPing = (index: number) => {
+    const server = servers[index];
+    if (server) setPingNode(pingSelection(server, index));
+  };
   const selectedServerIndex = typeof selected === "string" ? servers.findIndex(server => server.cfsm_id === selected) : selected;
   const visible = servers.map((server, index) => ({ server, index })).filter(({ server }) => `${server.name || ""} ${locationName(server)} ${server.os || ""}`.toLowerCase().includes(search.toLowerCase()));
   const visibleClients = clientGroups.filter(group => !configuredClientGroups.some(config => config.id === group.id)).filter(group => group.alias.toLowerCase().includes(search.toLowerCase())).sort((a, b) => Number(b.id === bwhUsGroupId) - Number(a.id === bwhUsGroupId));
@@ -141,11 +146,11 @@ export function App() {
       <h1 className="sr-only">节点监控</h1>
       {!data?.local_client_only && <FleetSummary servers={servers} visitorCountryCode={visitor?.countryCode} formatBytes={bytes} now={updatedAt ?? Date.now()} />}
       <div className="toolbar"><span className="group-tab">全部节点</span><div className="view-tools"><div className="view-switch" role="group" aria-label="显示方式"><button aria-label="卡片视图" title="卡片视图" aria-pressed={view === "grid"} onClick={() => setView("grid")}><LayoutGrid size={14} /></button><button aria-label="列表视图" title="列表视图" aria-pressed={view === "list"} onClick={() => setView("list")}><Table2 size={14} /></button></div><label className={`search ${search ? "has-value" : ""}`}><Search size={14} /><input aria-label="搜索节点" placeholder="搜索节点名称、地区、系统" value={search} onChange={event => setSearch(event.target.value)} /></label></div></div>
-      {visible.length || visibleClients.length || visibleConfigured.length ? view === "list" ? <>{visibleClients.length > 0 && <ClientLatencyList groups={visibleClients} available={clientAvailable} now={clientNow} ratePresence={clientRatePresence} onOpen={setClientDialog} />}{visibleConfigured.map(({ config, group, snapshot }) => <ClientLatencyList key={config.id} groups={[group]} available={clientAvailable} now={clientNow} ratePresence={snapshot?.presence ?? { state: "unknown" }} onOpen={setClientDialog} scopedRate />)}{visible.length > 0 && <ServerList nodes={visible} tri={data?.tri_isp} onPing={setPingNode} />}</> : <div className="servers grid">{visible.map(({ server, index }) => <ServerCard key={`server-${index}`} server={server} index={index} now={updatedAt ?? Date.now()} tri={data?.tri_isp} onPing={() => setPingNode(index)} />)}{visibleClients.map(group => <ServerCard key={`client-${group.id}`} group={group} clientState={clientPresence(group, clientNow, clientAvailable, clientRatePresence)} quota={group.id === bwhUsGroupId ? clientQuota : undefined} rate={group.id === bwhUsGroupId ? clientRate : undefined} index={0} now={group.id === bwhUsGroupId || group.id === dmitUsGroupId ? clientNow : updatedAt ?? Date.now()} onPing={() => setClientDialog(group.id)} />)}{visibleConfigured.map(({ config, group, snapshot }) => <ServerCard key={config.id} group={group} quota={snapshot?.quota} quotaMode={config.quotaMode} rate={snapshot?.rate} clientState={snapshot?.presence.state ?? "unknown"} hasClientRate showUnknownQuota index={0} now={group.id === bwhUsGroupId || group.id === dmitUsGroupId ? clientNow : updatedAt ?? Date.now()} onPing={() => setClientDialog(group.id)} />)}</div> : <div className="empty"><Server size={28} /><h2>{servers.length || clientGroups.length || configuredClientGroups.length ? "没有匹配的节点或测速组" : "暂无服务器或测速组"}</h2>{search && <button onClick={() => setSearch("")}>清除搜索</button>}</div>}
+      {visible.length || visibleClients.length || visibleConfigured.length ? view === "list" ? <>{visibleClients.length > 0 && <ClientLatencyList groups={visibleClients} available={clientAvailable} now={clientNow} ratePresence={clientRatePresence} onOpen={setClientDialog} />}{visibleConfigured.map(({ config, group, snapshot }) => <ClientLatencyList key={config.id} groups={[group]} available={clientAvailable} now={clientNow} ratePresence={snapshot?.presence ?? { state: "unknown" }} onOpen={setClientDialog} scopedRate />)}{visible.length > 0 && <ServerList nodes={visible} tri={data?.tri_isp} onPing={openPing} />}</> : <div className="servers grid">{visible.map(({ server, index }) => <ServerCard key={`server-${index}`} server={server} index={index} now={updatedAt ?? Date.now()} tri={data?.tri_isp} onPing={() => openPing(index)} />)}{visibleClients.map(group => <ServerCard key={`client-${group.id}`} group={group} clientState={clientPresence(group, clientNow, clientAvailable, clientRatePresence)} quota={group.id === bwhUsGroupId ? clientQuota : undefined} rate={group.id === bwhUsGroupId ? clientRate : undefined} index={0} now={group.id === bwhUsGroupId || group.id === dmitUsGroupId ? clientNow : updatedAt ?? Date.now()} onPing={() => setClientDialog(group.id)} />)}{visibleConfigured.map(({ config, group, snapshot }) => <ServerCard key={config.id} group={group} quota={snapshot?.quota} quotaMode={config.quotaMode} rate={snapshot?.rate} clientState={snapshot?.presence.state ?? "unknown"} hasClientRate showUnknownQuota index={0} now={group.id === bwhUsGroupId || group.id === dmitUsGroupId ? clientNow : updatedAt ?? Date.now()} onPing={() => setClientDialog(group.id)} />)}</div> : <div className="empty"><Server size={28} /><h2>{servers.length || clientGroups.length || configuredClientGroups.length ? "没有匹配的节点或测速组" : "暂无服务器或测速组"}</h2>{search && <button onClick={() => setSearch("")}>清除搜索</button>}</div>}
     </main>}
     <VisitorInfo onVisitor={setVisitor} />
     {selectedClient && <ClientLatencyDialog group={selectedClient} onClose={() => setClientDialog(undefined)} />}
-    {pingNode !== undefined && servers[pingNode] && <PingDialog server={servers[pingNode]} index={pingNode} onClose={() => setPingNode(undefined)} />}
+    {pingIndex !== undefined && <PingDialog server={servers[pingIndex]} index={pingIndex} onClose={() => setPingNode(undefined)} />}
     <footer><span>Powered by MMWX Probe</span><span className="connection" title={updatedAt ? `更新于 ${new Date(updatedAt).toLocaleTimeString("zh-CN")}` : undefined}><span className={`status-dot ${error ? "down" : connection === "live" ? "" : "pending"}`} />{error ? "连接异常" : connection === "live" ? "实时连接" : "HTTP 轮询"}</span><a href="/THIRD_PARTY_NOTICES.txt" target="_blank" rel="noreferrer">Theme by Emerald</a></footer>
     {scrolled && <button className="back-top icon-button" aria-label="返回顶部" title="返回顶部" onClick={() => window.scrollTo({ top: 0, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" })}><ArrowUp size={16} /></button>}
   </div></>;

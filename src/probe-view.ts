@@ -5,3 +5,19 @@ export function probeView(data: ProbePayload | undefined, cfsmServers: ProbeServ
   const page = data?.enabled || cfsmServers.length ? "ready" : data ? "disabled" : "loading";
   return { page, servers };
 }
+
+export type PingSelection = { cfsmId: string } | { legacyIndex: number };
+
+export function pingSelection(server: ProbeServer, index: number): PingSelection {
+  return server.cfsm_id ? { cfsmId: server.cfsm_id } : { legacyIndex: index };
+}
+
+export function pingSelectionIndex(servers: ProbeServer[], selection?: PingSelection): number | undefined {
+  if (!selection) return undefined;
+  if ("cfsmId" in selection) {
+    const index = servers.findIndex(server => server.cfsm_id === selection.cfsmId);
+    return index < 0 ? undefined : index;
+  }
+  const server = servers[selection.legacyIndex];
+  return server && !server.cfsm_id ? selection.legacyIndex : undefined;
+}
