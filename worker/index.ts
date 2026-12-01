@@ -1,9 +1,10 @@
+import { cfsmReport, cfsmNodes, cfsmHistory, type CfsmEnv } from "./cfsm";
 import { visitorResponse } from "./visitor";
 import { clientLatency } from "./client-latency";
 import { clientQuota } from "./client-quota";
 import { clientRate } from "./client-rate";
 
-interface Env {
+interface Env extends CfsmEnv {
   ASSETS: Fetcher;
   MMWX_ORIGIN: string;
   PROBE_TOKEN: string;
@@ -122,12 +123,22 @@ export default {
       await env.CLIENT_LATENCY_DB.prepare("DELETE FROM client_latency WHERE measured_ms < ?")
         .bind(Date.now() - 30 * 86400_000).run();
     }
+    if (env.CLIENT_LATENCY_DB) {
+      const table = await env.CLIENT_LATENCY_DB.prepare("SELECT 1 AS present FROM sqlite_schema WHERE type = 'table' AND name = 'cfsm_samples'").first<{ present: number }>();
+      if (table) await env.CLIENT_LATENCY_DB.prepare("DELETE FROM cfsm_samples WHERE received_ms < ?").bind(Date.now() - 30 * 86400_000).run();
+    }
   },
   async fetch(request: Request, env: Env): Promise<Response> {
     const incoming = new URL(request.url);
     if (incoming.pathname === "/api/client-latency/v1/samples") return clientLatency(request, env);
     if (incoming.pathname === "/api/client-quota/v1/snapshot") return clientQuota(request, env);
     if (incoming.pathname === "/api/client-rate/v1/snapshot") return clientRate(request, env);
+    if (incoming.pathname === "/api/cfsm/report") return cfsmReport(request, env);
+    if (incoming.pathname === "/api/cfsm/nodes" || incoming.pathname === "/api/cfsm/history") {
+      if (request.method !== "GET") return new Response("Method not allowed", { status: 405 });
+      if (!fromOwnPage(request, incoming.origin)) return new Response("Not found", { status: 404 });
+      return incoming.pathname.endsWith("/nodes") ? cfsmNodes(env) : cfsmHistory(request, env);
+    }
     if (incoming.pathname === "/api/visitor") return visitorResponse(request);
     if (incoming.pathname === "/login") {
       return Response.redirect(

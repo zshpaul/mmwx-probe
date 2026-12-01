@@ -1,5 +1,34 @@
 # MMWX Probe
 
+## 可选的 cfsm-agent 接入
+
+接收协议固定为官方 `huilang-me/cfsm-agent` v1.1.4，提交 `4645cca395a96061e1a979c970507fce12053123`。本仓库不会自动安装、配置或部署 Agent。启用前先对现有 `CLIENT_LATENCY_DB` 应用 `migrations/0005_cfsm_samples.sql`，再设置 Worker secret `CFSM_NODES`，其值是有序 JSON 数组。下面仅为登记格式，所有密钥均为占位值：
+
+```json
+[
+  {"id":"cfsm-1","name":"Server 1","secret":"REPLACE_WITH_RANDOM_SECRET_1"},
+  {"id":"cfsm-2","name":"Server 2","secret":"REPLACE_WITH_RANDOM_SECRET_2"},
+  {"id":"cfsm-3","name":"Server 3","secret":"REPLACE_WITH_RANDOM_SECRET_3"}
+]
+```
+
+仅在 Worker 的 secret 中登记真实密钥，勿提交仓库；各节点使用不同的强随机密钥。数组支持 1 至 100 项，但整份 secret 同时受 Cloudflare 单变量 5 KB 限制，可登记数量取决于 ID、名称和密钥的实际长度。顺序即首页 CFSM 卡片顺序，普通服务器在前、BWH/DMIT 客户端卡片在后。ID 必须为 1–64 位字母、数字、下划线或连字符，不能全为数字；名称为 1–100 字符，不能有首尾空白或控制字符；密钥为 1–512 字符且不能有首尾空白。条目仅允许 `id`、`name`、`secret`。重复 ID、重复密钥、格式错误或缺字段使整份配置失效，上报与历史不可用，节点列表返回 503；未设置、空字符串或 `[]` 禁用 CFSM。不会自动注册节点。名称、顺序和密钥可以修改，历史按 ID 保留；移出清单后不能上报或查询，保留期内重新登记同一 ID 可再次查询。不要将旧 ID 分配给另一台机器，否则历史会混在一起。
+
+后续在每台服务器分别使用对应的固定 ID 和密钥；例如已取得官方 v1.1.4 `cf-probe` 二进制后的安装参数如下（仅示例，本仓库不执行安装）：
+
+```sh
+cf-probe install -id=cfsm-1 -secret="$CFSM_AGENT_SECRET" \
+  -url=https://probe.example.com/api/cfsm/report -connection_mode=http \
+  -interval=60 -collect_interval=0 -ping_mode=tcp \
+  -ct=CT_HOST:PORT -cu=CU_HOST:PORT -cm=CM_HOST:PORT -auto_update=0
+```
+
+`CFSM_AGENT_SECRET` 应在该服务器通过安全方式提供，且必须与清单中该 ID 的密钥一致；命令参数可能对服务器上有权限查看进程的人可见。不同机器替换 ID、密钥和测点；不要省略 ID，因为本接收端不支持自动注册。配置文件对应 `SERVER_ID`、`SECRET`、`WORKER_URL`、`CONNECTION_MODE=http`、`REPORT_INTERVAL=60`、`COLLECT_INTERVAL=0`、`CT_NODE`、`CU_NODE`、`CM_NODE` 和 `PING_MODE=tcp` 或 `icmp`。TCP 未指定端口时默认为 80；ICMP 所需权限取决于服务器环境。测点和协议由用户确定，只有与旧探针一致时才能按同一口径比较。HTTP 模式仍须使用 HTTPS URL。
+
+上报 JSON 的 `id` 和 `secret` 必须同时匹配；服务端保存允许的指标，不保存凭据及 IP。每台每分钟保留最后一条上报；超过 180 秒未上报视为离线。未配置测点、未收到上报和探测失败分别保留为缺测或失败。Agent 约每 20 秒探测，RTT 是最近两分钟成功样本的中位数，失败率按最近六次探测计算，并非独立样本，也不一定等于 ICMP 丢包率。月度流量是 Agent 计数，非套餐账单；价格、到期日、回程、解锁和地理位置没有自动数据源。
+
+历史保留约 30 天，每日清理一次，离线样本仍可查。详情的 7 天及 30 天视图分别显示每 10 分钟和每小时最后一次真实上报，空桶保持缺测。`GET /api/cfsm/history?id=cfsm-1&range=24h&before=<分钟时间戳>` 可按 Unix 分钟时间戳向前查看原始分钟历史；不提供 `before` 时以当前分钟为终点。历史和节点列表仅供同源页面读取。单次 30 天查询最多扫描约 43,200 条分钟记录；详情中的长范围分别每 10 分钟或每小时刷新。N 台每分钟上报约 1,440 × N 次/日，30 天约 43,200 × N 行；页面读取、索引、清理、重试及现有业务另计。
+
 ## 客户端代理延迟（本地实现）
 
 首页独立显示 Windows 客户端 URLTest 历史，不归属于任何服务器；节点别名仅代表读取时的选中节点，不能证明测速时选中状态。横轴使用真实测速时间，失败、切换和缺测保留断点，不推算丢包。公开页面的组名和节点名必须是用户明确选择的公开别名。

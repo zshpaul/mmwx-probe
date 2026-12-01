@@ -28,6 +28,14 @@ export interface ProbeConnHistory {
 }
 
 export interface ProbeServer {
+  cfsm_id?: string;
+  swap_used?: number;
+  swap_total?: number;
+  process_count?: number;
+  monthly_rx?: number;
+  monthly_tx?: number;
+  disk_io?: { read_bps?: number; write_bps?: number; read_iops?: number; write_iops?: number; await_ms?: number; util?: number };
+  gpu_info?: unknown;
   name?: string;
   region?: string;
   region_country?: string;
