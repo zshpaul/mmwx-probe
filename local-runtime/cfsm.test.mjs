@@ -126,5 +126,17 @@ try {
   const reported = await worker.fetch(new Request("https://probe.test/api/cfsm/report", {method:"POST", body:JSON.stringify({id:"cfsm-1",secret:"secret-one",metrics:{cpu:"12"}})}), {...legacyEnv, ...env});
   assert.equal(reported.status, 200);
 } finally { globalThis.fetch = priorFetch; }
+for (const registry of [undefined, "[]", "{invalid"]) {
+  const expired = Date.now() - 31 * 86400_000;
+  db.prepare("INSERT OR REPLACE INTO cfsm_samples VALUES (?,?,?,?)").run("retention-test", Math.floor(expired / 60000), expired, "{}");
+  db.prepare("INSERT OR REPLACE INTO cfsm_samples VALUES (?,?,?,?)").run("retention-test", Math.floor(Date.now() / 60000), Date.now(), "{}");
+  await worker.scheduled({}, { CLIENT_LATENCY_DB: d1, CFSM_NODES: registry });
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM cfsm_samples WHERE node_id='retention-test'").get().n, 1);
+}
+const legacyDb = new DatabaseSync(":memory:");
+legacyDb.exec(readFileSync(resolve("migrations/0001_client_latency.sql"), "utf8"));
+const legacyD1 = { prepare(sql) { let params = []; return { bind(...values) { params = values; return this; }, async run() { legacyDb.prepare(sql).run(...params); }, async first() { return legacyDb.prepare(sql).get(...params); } }; } };
+await worker.scheduled({}, { CLIENT_LATENCY_DB: legacyD1 });
+legacyDb.close();
 db.close();
 console.log("PASS cfsm migration, protocol, authentication and history");
