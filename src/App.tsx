@@ -1,5 +1,5 @@
 import { useCfsmNodes } from "./use-cfsm";
-import { pingSelection, pingSelectionIndex, probeView, type PingSelection } from "./probe-view";
+import { detailSelectionIndex, pingSelection, pingSelectionIndex, probeView, serverDetailHref, type PingSelection } from "./probe-view";
 import { useCallback, useEffect, useState } from "react";
 import { Activity, ArrowUp, ChevronDown, ChevronUp, LayoutGrid, Monitor, Moon, Search, Server, Sun, Table2 } from "lucide-react";
 import { useProbe, applyAppearance, saveColorModePreference, readColorModePreference } from "./use-probe";
@@ -50,7 +50,7 @@ export function ServerCard({ server, group, quota, rate, index, now, tri, onPing
   const clientTrafficTitle = quota ? `${quotaPlaceholder ? "缺失值及百分比为占位，非实测；" : ""}${dmitPlaceholders ? "展示值为订阅原始值×2（用户指定）；" : ""}订阅缓存流量；统计方式：${quotaMode === "download" ? "仅下行" : "上下行"}；上传 ${bytes(quota.upload_bytes ?? undefined)}；下载 ${bytes(quota.download_bytes ?? undefined)}；剩余 ${clientTraffic.remaining === undefined ? "未知" : bytes(clientTraffic.remaining)}；缓存更新时间：${new Date(quota.updated_at).toLocaleString("zh-CN", { hour12: false })}` : dmitPlaceholders ? "占位值，非实测" : undefined;
   const offline = server ? !server.online : !!group && clientState === "offline";
   return <article className={`server-card ${offline ? "offline" : ""}`} aria-label={group ? `${group.alias}，客户端代理延迟` : undefined}>
-    <div className="server-identity">{(server || group) && <span className={`status-dot ${offline ? "down" : group && clientState !== "online" ? "unknown" : ""}`} title={group && clientState === "unknown" ? "状态未知" : undefined} />}<h2>{server ? <a className="card-link" href={`#server/${server.cfsm_id || index}`} aria-label={`查看 ${server.name || `节点 ${index + 1}`} 详情`}>{server.name || `节点 ${index + 1}`}</a> : <span title="客户端代理延迟测速组">{group?.alias}</span>}{(server || groupPrice) && nodeLocation(server ?? groupPrice!) && <span className="node-city" title={nodeLocation(server ?? groupPrice!)}>{nodeLocation(server ?? groupPrice!)}</span>}</h2>{(server || groupPrice) && <span className="server-icons">{server && <OsIcon os={server.os} />}<RegionFlag server={server ?? groupPrice!} /></span>}</div>
+    <div className="server-identity">{(server || group) && <span className={`status-dot ${offline ? "down" : group && clientState !== "online" ? "unknown" : ""}`} title={group && clientState === "unknown" ? "状态未知" : undefined} />}<h2>{server ? <a className="card-link" href={serverDetailHref(server, index)} aria-label={`查看 ${server.name || `节点 ${index + 1}`} 详情`}>{server.name || `节点 ${index + 1}`}</a> : <span title="客户端代理延迟测速组">{group?.alias}</span>}{(server || groupPrice) && nodeLocation(server ?? groupPrice!) && <span className="node-city" title={nodeLocation(server ?? groupPrice!)}>{nodeLocation(server ?? groupPrice!)}</span>}</h2>{(server || groupPrice) && <span className="server-icons">{server && <OsIcon os={server.os} />}<RegionFlag server={server ?? groupPrice!} /></span>}</div>
     <div className="resource-grid">
       {(group || (server && isNumber(server.cpu_pct))) && <Usage label="CPU" empty={!!group && !placeholders} value={placeholders ? 0 : server?.cpu_pct} quantity={server ? loadAverage(server.loadavg) : undefined} title={placeholders ? "占位值，非实测" : server?.loadavg} />}
       {(group || (server && (isNumber(server.mem_used) || isNumber(server.mem_total)))) && <Usage label="内存" empty={!!group && !placeholders} value={placeholders ? 0 : server && ratio(server.mem_used, server.mem_total)} quantity={placeholders ? "0 B / 0 B" : server && `${bytes(server.mem_used)} / ${bytes(server.mem_total)}`} title={placeholders ? "占位值，非实测" : undefined} />}
@@ -130,7 +130,7 @@ export function App() {
     const server = servers[index];
     if (server) setPingNode(pingSelection(server, index));
   };
-  const selectedServerIndex = typeof selected === "string" ? servers.findIndex(server => server.cfsm_id === selected) : selected;
+  const selectedServerIndex = detailSelectionIndex(servers, selected);
   const visible = servers.map((server, index) => ({ server, index })).filter(({ server }) => `${server.name || ""} ${locationName(server)} ${server.os || ""}`.toLowerCase().includes(search.toLowerCase()));
   const visibleClients = clientGroups.filter(group => !configuredClientGroups.some(config => config.id === group.id)).filter(group => group.alias.toLowerCase().includes(search.toLowerCase())).sort((a, b) => Number(b.id === bwhUsGroupId) - Number(a.id === bwhUsGroupId));
   const configured = availableConfiguredGroups(configuredClientGroups, clientGroups, configuredSnapshots);

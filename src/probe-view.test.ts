@@ -1,4 +1,4 @@
-import { pingSelection, pingSelectionIndex, probeView } from "./probe-view";
+import { detailSelectionIndex, pingSelection, pingSelectionIndex, probeView, serverDetailHref } from "./probe-view";
 import type { ProbePayload, ProbeServer } from "./types";
 
 function check(condition: boolean, message: string) { if (!condition) throw new Error(message); }
@@ -20,3 +20,8 @@ check(pingSelectionIndex([old, second, cfsm[0]], chosen) === 2, "Open CFSM dialo
 check(pingSelectionIndex([old, second], chosen) === undefined, "Removed CFSM does not switch the dialog to another node");
 const chosenLegacy = pingSelection(old, 0);
 check(pingSelectionIndex([cfsm[0]], chosenLegacy) === undefined, "A legacy selection cannot switch to a CFSM node");
+check(detailSelectionIndex([cfsm[0]], 0) === undefined, "Numeric legacy route never selects CFSM when legacy is missing");
+check(detailSelectionIndex([old, cfsm[0]], 0) === 0, "Numeric legacy route resolves when legacy arrives");
+check(detailSelectionIndex([old, cfsm[0]], 1) === undefined, "Out-of-range legacy route does not select CFSM");
+check(detailSelectionIndex([cfsm[0]], "cfsm-1") === 0 && detailSelectionIndex([old, second, cfsm[0]], "cfsm-1") === 2, "CFSM detail follows ID across reordered and late-arriving sources");
+check(serverDetailHref(old, 0) === "#server/0" && serverDetailHref(cfsm[0], 1) === "#server/cfsm-1", "Legacy and CFSM links have separate identities");
