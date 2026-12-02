@@ -12,7 +12,7 @@ import { EmeraldPingSummary, PingDialog } from "./EmeraldPing";
 import { ServerDetails } from "./ServerDetails";
 import { ServerList } from "./ServerList";
 import { OsIcon, RegionFlag } from "./ServerSymbols";
-import { billableTraffic, cfsmTrafficQuantity, cfsmTrafficTooltip, trafficReading, trafficUsageLabel } from "./traffic-display";
+import { billableTraffic, cfsmTrafficQuantity, trafficReading, trafficUsageLabel } from "./traffic-display";
 import { bytes, cfsmRenewalDays, isNumber, locationName, nodeLocation, percent, priceCards, ratio, speed, uptime } from "./emerald-model";
 import { loadAverage } from "./telemetry-display";
 import { ClientLatencyDialog, ClientLatencySummary, clientPresence, useClientLatency, type ClientGroup, type ClientPresence } from "./ClientLatency";
@@ -40,7 +40,7 @@ export function ServerCard({ server, group, quota, rate, index, now, tri, onPing
       ? `${trafficSnapshot.used} / ${trafficSnapshot.total} ${trafficSnapshot.unit}`
       : `${bytes(traffic)}${server.cfsm_traffic_allowance ? ` / ${server.cfsm_traffic_allowance}` : isNumber(server.traffic_limit) && server.traffic_limit > 0 ? ` / ${bytes(server.traffic_limit)}` : ""}`);
   const serverTrafficTitle = trafficEstimate
-    ? cfsmTrafficTooltip(trafficEstimate)
+    ? undefined
     : trafficSnapshot
       ? `人工快照报告或录入时间：${trafficSnapshot.reported_at}；有效至 ${trafficSnapshot.valid_until}，不会自动累计`
       : server && trafficUsageLabel(server);

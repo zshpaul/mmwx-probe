@@ -141,8 +141,7 @@ export function cfsmTrafficQuantity(estimate: CfsmTrafficEstimate, allowance?: s
     const usedText = estimate.used >= estimate.unitBase ** 3
       ? formatCfsmTrafficAmount(estimate.used, estimate.unitBase, false)
       : bytes(estimate.used, estimate.unitBase)
-    const tag = estimate.unitBase === 1000 ? '暂按 GB 估算' : '估算'
-    return `${usedText} / ${totalText} · ${tag}`
+    return `${usedText} / ${totalText}`
   }
   if (estimate.status === 'recalibrate') {
     return `需重校 / ${totalText}`

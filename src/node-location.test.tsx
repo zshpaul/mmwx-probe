@@ -167,15 +167,17 @@ const estimateCard = renderToStaticMarkup(<ServerCard server={estimateBase} inde
 const estimateList = renderToStaticMarkup(<ServerList nodes={[{ server: estimateBase, index: 0 }]} now={estimateNow} onPing={() => {}} />);
 const estimateDetails = renderToStaticMarkup(<ServerDetails server={estimateBase} index={0} updatedAt={estimateNow} />);
 for (const markup of [estimateCard, estimateList, estimateDetails]) {
-  equal(markup.includes("估算"), true);
-  equal(markup.includes("6.45 / 100 GB · 暂按 GB 估算") || markup.includes("6.5% 估算"), true);
+  equal(markup.includes("估算"), false);
+  equal(markup.includes("6.45 / 100 GB") || markup.includes("6.5%"), true);
 }
 equal(estimateCard.includes("6.5%"), true);
-equal(estimateDetails.includes("6.45%"), true);
-equal(estimateCard.includes("6.45 / 100 GB · 暂按 GB 估算"), true);
-equal(estimateCard.includes("基线 5.95 GB"), true);
-equal(estimateCard.includes("保守截止至"), true);
+equal(estimateCard.includes("6.45 / 100 GB</p>"), true);
+equal(estimateCard.includes("基线 5.95 GB"), false);
+equal(estimateCard.includes("保守截止至"), false);
 equal(estimateCard.includes("4.05 / 100 GB"), false);
+equal(estimateDetails.includes("6.45%"), true);
+equal(estimateDetails.includes("6.45 / 100 GB"), true);
+equal(estimateDetails.includes("保守截止至"), false);
 equal(Math.round(Number(serverSortValue(estimateBase, "traffic", estimateNow) ?? 0) * 10), 65);
 
 const gib = 1024 ** 3;
@@ -192,7 +194,8 @@ const binaryServer: ProbeServer = {
   },
 };
 const binaryCard = renderToStaticMarkup(<ServerCard server={binaryServer} index={0} now={estimateNow} onPing={() => {}} />);
-equal(binaryCard.includes("6.49 / 100 GiB · 估算"), true);
+equal(binaryCard.includes("6.49 / 100 GiB</p>"), true);
+equal(binaryCard.includes("估算"), false);
 
 const recalServer: ProbeServer = {
   ...estimateBase,
@@ -201,7 +204,7 @@ const recalServer: ProbeServer = {
 const recalCard = renderToStaticMarkup(<ServerCard server={recalServer} index={0} now={estimateNow} onPing={() => {}} />);
 const recalList = renderToStaticMarkup(<ServerList nodes={[{ server: recalServer, index: 0 }]} now={estimateNow} onPing={() => {}} />);
 equal(recalCard.includes("需重校 / 100 GB"), true);
-equal(recalCard.includes("累计计数回退或网卡变化"), true);
+equal(recalCard.includes("累计计数回退或网卡变化"), false);
 equal(recalList.includes("需重校"), true);
 equal(serverSortValue(recalServer, "traffic", estimateNow), undefined);
 

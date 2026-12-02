@@ -3,7 +3,7 @@ import { ChevronDown, ChevronUp } from "lucide-react";
 import type { ProbePayload, ProbeServer } from "./types";
 import { EmeraldPingSummary } from "./EmeraldPing";
 import { OsIcon, RegionFlag } from "./ServerSymbols";
-import { cfsmTrafficTooltip, trafficReading, trafficUsageLabel } from "./traffic-display";
+import { trafficReading, trafficUsageLabel } from "./traffic-display";
 import { bytes, isNumber, nodeLocation, percent, ratio, speed } from "./emerald-model";
 import { loadAverageTitle } from "./telemetry-display";
 import { serverDetailHref } from "./probe-view";
@@ -40,8 +40,8 @@ function TrafficMetric({ server, now }: { server: ProbeServer; now: number }) {
   const snapshot = reading.snapshot;
   if (estimate) {
     const pct = ratio(reading.used, estimate.total);
-    const text = estimate.status === "active" ? `${percent(pct)} 估算` : estimate.status === "recalibrate" ? "需重校" : "已跨期";
-    return <Metric label="流量" value={pct} text={text} title={cfsmTrafficTooltip(estimate)} />;
+    const text = estimate.status === "active" ? undefined : estimate.status === "recalibrate" ? "需重校" : "已跨期";
+    return <Metric label="流量" value={pct} text={text} />;
   }
   const title = snapshot ? `人工快照报告或录入时间：${snapshot.reported_at}；${snapshot.used} / ${snapshot.total} ${snapshot.unit}；有效至 ${snapshot.valid_until}，不会自动累计` : `${trafficUsageLabel(server)}：${bytes(reading.used)}${reading.total ? ` / ${bytes(reading.total)}` : ""}`;
   return <Metric label="流量" value={ratio(reading.used, reading.total)} title={title} />;
