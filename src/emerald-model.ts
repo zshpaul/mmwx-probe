@@ -36,11 +36,11 @@ export function expiryTime(server: Partial<ProbeServer>, now: number): number | 
     const explicit = Date.parse(server.expires_at);
     return Number.isFinite(explicit) ? explicit : undefined;
   }
-  if (server.cfsm_expiry_rule !== "day_after_30_1000_hkt" || !Number.isFinite(now)) return undefined;
   if (server.cfsm_next_renewal_at) {
     const explicit = Date.parse(server.cfsm_next_renewal_at);
     return Number.isFinite(explicit) ? explicit : undefined;
   }
+  if (server.cfsm_expiry_rule !== "day_after_30_1000_hkt" || !Number.isFinite(now)) return undefined;
   const local = new Date(now + 8 * 3600_000);
   const year = local.getUTCFullYear(), month = local.getUTCMonth();
   const candidate = (offset: number) => {
