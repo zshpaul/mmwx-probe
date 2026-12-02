@@ -103,3 +103,9 @@ export function cfsmTrafficSnapshot(server: ProbeServer, now: number) {
   if (!Number.isFinite(observed) || !Number.isFinite(until) || now < observed || now >= until || observed >= until) return undefined
   return s
 }
+
+export function trafficReading(server: ProbeServer, now: number) {
+  const snapshot = cfsmTrafficSnapshot(server, now)
+  if (snapshot) return { used: snapshot.used, total: snapshot.total, snapshot }
+  return { used: billableTraffic(server), total: server.traffic_limit, snapshot: undefined }
+}

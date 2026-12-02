@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { cfsmRenewalDays, financeSummary, locationName, nodeLocation, priceCards } from "./emerald-model";
 import { ServerCard } from "./App";
-import { ServerList } from "./ServerList";
+import { ServerList, serverSortValue } from "./ServerList";
 import { ServerDetails } from "./ServerDetails";
 import { fleetFinance } from "./FleetSummary";
 import type { ProbeServer } from "./types";
@@ -67,6 +67,13 @@ equal(snapshotCard("2026-12-02T09:00:00+08:00").includes("4.05 / 100 GB"), true)
 equal(snapshotCard("2026-12-02T09:00:00+08:00").includes("4.0%"), true);
 equal(snapshotCard("2026-12-02T08:59:59+08:00").includes("4.05 / 100 GB"), false);
 equal(snapshotCard("2026-12-30T00:05:00+08:00").includes("— / 100 G"), true);
+const snapshotNow = Date.parse("2026-12-02T09:00:00+08:00");
+const snapshotList = renderToStaticMarkup(<ServerList nodes={[{server: snapshotServer, index: 0}]} now={snapshotNow} onPing={() => {}} />);
+equal(snapshotList.includes("4.0%"), true);
+equal(snapshotList.includes("4.05 / 100 GB"), true);
+equal(serverSortValue(snapshotServer, "traffic", snapshotNow), 4.05);
+equal(serverSortValue(snapshotServer, "traffic", Date.parse("2026-12-30T00:05:00+08:00")), undefined);
+equal(serverSortValue({online:true, traffic_used: 25, traffic_limit:100}, "traffic", snapshotNow), 25);
 const zeroCard = renderToStaticMarkup(<ServerCard server={{...snapshotServer, cfsm_traffic_snapshot: {...snapshotServer.cfsm_traffic_snapshot!, used: 0}}} index={0} now={Date.parse("2026-12-02T09:00:00+08:00")} onPing={() => {}} />);
 equal(zeroCard.includes("0 / 100 GB"), true);
 const datedCard = renderToStaticMarkup(<ServerCard server={{ ...cfsmMetadata, cfsm_next_renewal_at:"2026-12-31T00:00:00+08:00" }} index={0} now={Date.parse("2026-12-01T16:00:00Z")} onPing={() => {}} />);
