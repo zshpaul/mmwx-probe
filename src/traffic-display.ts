@@ -200,6 +200,8 @@ export function trafficRecalibrationLabel(reason?: string): string {
       return '累计字节超出安全整数范围'
     case 'concurrent_activation':
       return '基线激活期间收到并发上报'
+    case 'out_of_order_unverifiable':
+      return '乱序上报无法验证严格前序连续性'
     case 'period_ended':
       return '已跨账期或基线已过期'
     default:

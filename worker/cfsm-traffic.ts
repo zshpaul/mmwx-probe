@@ -219,7 +219,9 @@ async function detectOutOfOrderAnomaly(
     }
     if (prevRx !== undefined && prevTx !== undefined) break;
   }
-  return undefined;
+  // Per-minute cfsm_samples storage cannot prove no unseen intermediate peak (e.g.
+  // 1000 -> 10000 -> 5000 -> 11000) was overwritten in the same minute, so fail closed.
+  return { status: "recalibrate", reason: "out_of_order_unverifiable" };
 }
 
 /** Update `cfsm_traffic_state` for a single report using optimistic CAS on `(baseline_revision, last_received_ms)`. */
@@ -233,7 +235,7 @@ export async function updateTrafficOnReport(
   let pendingAnomaly: { status: "recalibrate" | "expired"; reason: string } | undefined;
   for (let attempt = 0; attempt < 3; attempt++) {
     let row: CfsmTrafficStateRow | null | undefined;
-    if (attempt === 0 && initialRow) {
+    if (attempt === 0 && initialRow && initialRow.status === "active") {
       row = initialRow;
     } else {
       row = await readTrafficStateRow(db, nodeId);

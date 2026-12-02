@@ -538,6 +538,8 @@ const deferred = () => { let resolve; const promise = new Promise(r => { resolve
   releaseSlowUpdate.resolve();
   await slowCall;
   let raced = (await (await baselineReq("GET", "/api/cfsm/traffic-baseline?node_id=cfsm-1")).json()).baseline;
+  assert.equal(raced.status, "recalibrate");
+  assert.equal(raced.reason, "out_of_order_unverifiable");
   assert.equal(raced.accumulated_rx, 200);
   assert.equal(raced.estimated_used_bytes, 1200);
 
@@ -564,6 +566,7 @@ const deferred = () => { let resolve; const promise = new Promise(r => { resolve
   releaseFastUpdate.resolve();
   await fastCall;
   raced = (await (await baselineReq("GET", "/api/cfsm/traffic-baseline?node_id=cfsm-1")).json()).baseline;
+  assert.equal(raced.status, "active");
   assert.equal(raced.accumulated_rx, 200);
   assert.equal(raced.estimated_used_bytes, 1200);
 }
@@ -697,6 +700,75 @@ const deferred = () => { let resolve; const promise = new Promise(r => { resolve
   const sameMinFallback = (await (await baselineReq("GET", "/api/cfsm/traffic-baseline?node_id=cfsm-1")).json()).baseline;
   assert.equal(sameMinFallback.status, "recalibrate");
   assert.equal(sameMinFallback.reason, "counter_reset");
+}
+
+// 9. Report caches an initially inactive (recalibrate) row, pauses before inserting sample while replacement activates -> re-reads & catches reset
+{
+  db.prepare("DELETE FROM cfsm_traffic_state WHERE node_id='cfsm-1'").run();
+  const baseNow3 = Date.now();
+  const baseMin3 = Math.floor(baseNow3 / 60000);
+  db.prepare("DELETE FROM cfsm_samples WHERE node_id='cfsm-1' AND minute >= ?").run(baseMin3 - 2);
+  db.prepare("INSERT INTO cfsm_samples VALUES (?,?,?,?)").run("cfsm-1", baseMin3 - 1, baseNow3 - 60_000, JSON.stringify({ net_rx: "1000", net_tx: "1000", boot_time: String(bootMs) }));
+  // Seed an existing baseline and force it into 'recalibrate'
+  assert.equal((await baselineReq("POST", "/api/cfsm/traffic-baseline", {
+    node_id: "cfsm-1", used_bytes: 1000, total_bytes: 100_000_000_000,
+    observed_at: new Date(baseNow3 - 60_000).toISOString(), valid_until: validUntil,
+  })).status, 200);
+  db.prepare("UPDATE cfsm_traffic_state SET status = 'recalibrate', reason = 'counter_reset' WHERE node_id = 'cfsm-1'").run();
+
+  const hitSampleInsert = deferred();
+  const releaseSampleInsert = deferred();
+  let pausedSampleInsert = false;
+  const reportHooked = hookableDb(async (op, sql) => {
+    if (!pausedSampleInsert && op === "run" && sql.includes("INSERT INTO cfsm_samples")) {
+      pausedSampleInsert = true;
+      hitSampleInsert.resolve();
+      await releaseSampleInsert.promise;
+    }
+  });
+  const resetReportPromise = cfsmReport(new Request("https://example.test/api/cfsm/report", {
+    method: "POST",
+    body: JSON.stringify({ id: "cfsm-1", secret: "secret-one", metrics: { net_rx: "50", net_tx: "50", boot_time: String(bootMs) } }),
+  }), { ...trafficEnv, CLIENT_LATENCY_DB: reportHooked });
+  await hitSampleInsert.promise;
+  // Concurrent POST installs active replacement baseline while report holds cached recalibrate initialRow
+  const replaced = await baselineReq("POST", "/api/cfsm/traffic-baseline", {
+    node_id: "cfsm-1", used_bytes: 2000, total_bytes: 100_000_000_000,
+    observed_at: new Date(baseNow3 - 60_000).toISOString(), valid_until: validUntil,
+  });
+  assert.equal(replaced.status, 200);
+  assert.equal((await replaced.json()).baseline_revision, 2);
+  releaseSampleInsert.resolve();
+  assert.equal((await resetReportPromise).status, 200);
+  const postReplace = (await (await baselineReq("GET", "/api/cfsm/traffic-baseline?node_id=cfsm-1")).json()).baseline;
+  assert.equal(postReplace.baseline_revision, 2);
+  assert.equal(postReplace.status, "recalibrate");
+  assert.equal(postReplace.reason, "counter_reset");
+}
+
+// 10. Same-minute intermediate peak reset (1000 -> 10000 -> 5000 late -> 11000 overwrote 10000) fails closed
+{
+  const { updateTrafficOnReport } = await import("../worker/cfsm-traffic.ts");
+  db.prepare("DELETE FROM cfsm_traffic_state WHERE node_id='cfsm-1'").run();
+  const t0 = Date.now() - 10_000;
+  const sameMin = Math.floor(t0 / 60000);
+  db.prepare("DELETE FROM cfsm_samples WHERE node_id='cfsm-1' AND minute >= ?").run(sameMin - 2);
+  assert.equal((await baselineReq("POST", "/api/cfsm/traffic-baseline", {
+    node_id: "cfsm-1", used_bytes: 1000, total_bytes: 100_000_000_000,
+    observed_at: new Date(t0).toISOString(), valid_until: validUntil,
+    baseline_rx: "1000", baseline_tx: "1000", baseline_boot_ms: bootMs,
+  })).status, 200);
+  // Intermediate report reaches 10000 in sameMin
+  db.prepare("INSERT OR REPLACE INTO cfsm_samples VALUES (?,?,?,?)").run("cfsm-1", sameMin, t0 + 1000, JSON.stringify({ net_rx: "10000", net_tx: "1000", boot_time: String(bootMs) }));
+  await updateTrafficOnReport(d1, "cfsm-1", { net_rx: "10000", net_tx: "1000", boot_time: String(bootMs) }, t0 + 1000);
+  // Later report reaches 11000 in sameMin, overwriting 10000 sample in cfsm_samples
+  db.prepare("INSERT OR REPLACE INTO cfsm_samples VALUES (?,?,?,?)").run("cfsm-1", sameMin, t0 + 3000, JSON.stringify({ net_rx: "11000", net_tx: "1000", boot_time: String(bootMs) }));
+  await updateTrafficOnReport(d1, "cfsm-1", { net_rx: "11000", net_tx: "1000", boot_time: String(bootMs) }, t0 + 3000);
+  // Earlier in-flight report A (t+2000, post-reset RX=5000) arrives late; 1000 < 5000 < 11000, must fail closed
+  await updateTrafficOnReport(d1, "cfsm-1", { net_rx: "5000", net_tx: "1000", boot_time: String(bootMs) }, t0 + 2000);
+  const failedClosed = (await (await baselineReq("GET", "/api/cfsm/traffic-baseline?node_id=cfsm-1")).json()).baseline;
+  assert.equal(failedClosed.status, "recalibrate");
+  assert.equal(failedClosed.reason, "out_of_order_unverifiable");
 }
 
 db.close();
