@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } 
 import { X } from "lucide-react";
 import type { ProbePayload, ProbeServer } from "./types";
 import { triISPRows } from "./tri-isp";
-import { cfsmDetailRanges, detailRanges, type DetailRange } from "./emerald-model";
+import { detailRanges, type DetailRange } from "./emerald-model";
 import { average, pingHistoryRows, pingSampleTooltip, pingSummary, pingTone, smoothPingRows, validLatency, validLoss } from "./emerald-ping";
 import { latestReturnRoute } from "./telemetry-display";
 import { shouldPrefetchPingHistory, usePingHistory } from "./use-ping-history";
@@ -53,7 +53,7 @@ export function EmeraldPingSummary({ server, index = 0, tri, onOpen, compact = f
     {!compact && <PingPanels name={server.name || "节点"} bars={stats.bars} latency={stats.latency} loss={stats.loss} onOpen={onOpen} loading={server.cfsm_id ? false : loading} error={error} probeFailureRate={!!server.cfsm_id} />}
   </PingSummaryLayout>;
 }
-export function PingHistory({ server, index, showRoutes = false, dialog = false }: { server: ProbeServer; index: number; showRoutes?: boolean; dialog?: boolean }) {
+export function PingHistory({ server, index, showRoutes = false }: { server: ProbeServer; index: number; showRoutes?: boolean }) {
   const [range, setRange] = useState<DetailRange>("1h");
   const { data: response, error, loading } = usePingHistory(index, server, range);
   const [hidden, setHidden] = useState<string[]>([]);
@@ -67,8 +67,7 @@ export function PingHistory({ server, index, showRoutes = false, dialog = false 
   const markers = loss ? series.flatMap((item, position) => hidden.includes(item.key || item.label) ? [] : rows.filter(row => row[`loss${position}`] !== null && row[`loss${position}`]! > 0).map(row => ({ time: row.time!, color: colors[position % colors.length] }))) : [];
   const lossKeys = Object.fromEntries(series.map((_, position) => [`latency${position}`, `loss${position}`]));
   return <section className="ping-history" aria-label={`${server.name || "节点"}延迟历史`}>
-    <div className="ping-history-tools"><div className="range-selector" role="group" aria-label="延迟历史时间范围">{(server.cfsm_id && !dialog ? cfsmDetailRanges : detailRanges).map(option => <button key={option} aria-pressed={range === option} onClick={() => setRange(option)}>{option.toUpperCase()}</button>)}</div><div className="ping-actions"><button onClick={() => setHidden([])}>全选</button><button onClick={() => setHidden(series.map(item => item.key || item.label))}>全不选</button></div></div>
-    {server.cfsm_id && !dialog && <p>三网结果为 Agent 最近探测窗口的 RTT 与失败率；长范围显示每个时间段的最后一次上报。</p>}
+    <div className="ping-history-tools"><div className="range-selector" role="group" aria-label="延迟历史时间范围">{detailRanges.map(option => <button key={option} aria-pressed={range === option} onClick={() => setRange(option)}>{option.toUpperCase()}</button>)}</div><div className="ping-actions"><button onClick={() => setHidden([])}>全选</button><button onClick={() => setHidden(series.map(item => item.key || item.label))}>全不选</button></div></div>
     {error && <p className="notice error" role="status">{error}</p>}
     <div className="ping-targets">{series.map((item, position) => {
       const key = item.key || item.label;
@@ -87,6 +86,6 @@ export function PingDialog({ server, index, onClose }: { server: ProbeServer; in
   useEffect(() => { const element = dialog.current; element?.showModal(); return () => element?.close(); }, []);
   return <dialog ref={dialog} className="ping-dialog" onCancel={onClose} onClick={event => { if (event.target === event.currentTarget) onClose(); }} aria-label={`${server.name || "节点"}延迟详情`}>
     <div className="dialog-heading"><h2>{server.name || "节点"}</h2><button className="icon-button" aria-label="关闭延迟详情" onClick={onClose}><X size={18} /></button></div>
-    <PingHistory server={server} index={index} dialog />
+    <PingHistory server={server} index={index} />
   </dialog>;
 }
