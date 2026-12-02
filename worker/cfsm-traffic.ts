@@ -197,7 +197,7 @@ async function detectOutOfOrderAnomaly(
       return { status: "recalibrate", reason: "reboot" };
     }
   }
-  if (rx > BigInt(row.last_rx) || tx > BigInt(row.last_tx)) {
+  if (rx > BigInt(row.last_rx) || tx > BigInt(row.last_tx) || rx < BigInt(row.baseline_rx) || tx < BigInt(row.baseline_tx)) {
     return { status: "recalibrate", reason: "counter_reset" };
   }
   const minute = Math.floor(now / 60000);
@@ -217,7 +217,7 @@ async function detectOutOfOrderAnomaly(
     if (prevBoot !== undefined && boot !== undefined && Math.abs(boot - prevBoot) > BOOT_JITTER_TOLERANCE_MS) {
       return { status: "recalibrate", reason: "reboot" };
     }
-    break;
+    if (prevRx !== undefined && prevTx !== undefined) break;
   }
   return undefined;
 }
@@ -233,7 +233,7 @@ export async function updateTrafficOnReport(
   let pendingAnomaly: { status: "recalibrate" | "expired"; reason: string } | undefined;
   for (let attempt = 0; attempt < 3; attempt++) {
     let row: CfsmTrafficStateRow | null | undefined;
-    if (attempt === 0 && initialRow !== undefined) {
+    if (attempt === 0 && initialRow) {
       row = initialRow;
     } else {
       row = await readTrafficStateRow(db, nodeId);

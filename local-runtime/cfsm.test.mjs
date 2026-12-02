@@ -641,5 +641,63 @@ const deferred = () => { let resolve; const promise = new Promise(r => { resolve
   assert.equal(lateResetState.reason, "counter_reset");
 }
 
+// 7. Report sees initialTrafficRow=null, pauses before inserting sample while baseline activates -> re-reads & catches reset
+{
+  db.prepare("DELETE FROM cfsm_traffic_state WHERE node_id='cfsm-1'").run();
+  const baseNow2 = Date.now();
+  const baseMin2 = Math.floor(baseNow2 / 60000);
+  db.prepare("DELETE FROM cfsm_samples WHERE node_id='cfsm-1' AND minute >= ?").run(baseMin2 - 2);
+  db.prepare("INSERT INTO cfsm_samples VALUES (?,?,?,?)").run("cfsm-1", baseMin2 - 1, baseNow2 - 60_000, JSON.stringify({ net_rx: "1000", net_tx: "1000", boot_time: String(bootMs) }));
+  const hitSampleInsert = deferred();
+  const releaseSampleInsert = deferred();
+  let pausedSampleInsert = false;
+  const reportHooked = hookableDb(async (op, sql) => {
+    if (!pausedSampleInsert && op === "run" && sql.includes("INSERT INTO cfsm_samples")) {
+      pausedSampleInsert = true;
+      hitSampleInsert.resolve();
+      await releaseSampleInsert.promise;
+    }
+  });
+  const resetReportPromise = cfsmReport(new Request("https://example.test/api/cfsm/report", {
+    method: "POST",
+    body: JSON.stringify({ id: "cfsm-1", secret: "secret-one", metrics: { net_rx: "50", net_tx: "50", boot_time: String(bootMs) } }),
+  }), { ...trafficEnv, CLIENT_LATENCY_DB: reportHooked });
+  await hitSampleInsert.promise;
+  // Concurrent baseline activation completes cleanly before the paused report resumes
+  assert.equal((await baselineReq("POST", "/api/cfsm/traffic-baseline", {
+    node_id: "cfsm-1", used_bytes: 1000, total_bytes: 100_000_000_000,
+    observed_at: new Date(baseNow2 - 60_000).toISOString(), valid_until: validUntil,
+  })).status, 200);
+  releaseSampleInsert.resolve();
+  assert.equal((await resetReportPromise).status, 200);
+  const afterPauseState = (await (await baselineReq("GET", "/api/cfsm/traffic-baseline?node_id=cfsm-1")).json()).baseline;
+  assert.equal(afterPauseState.status, "recalibrate");
+  assert.equal(afterPauseState.reason, "counter_reset");
+}
+
+// 8. Same-minute overwrite leaves no surviving prior sample in [baseline_at, now) -> falls back to baseline_rx/tx
+{
+  const { updateTrafficOnReport } = await import("../worker/cfsm-traffic.ts");
+  db.prepare("DELETE FROM cfsm_traffic_state WHERE node_id='cfsm-1'").run();
+  const sameBaseMs = Date.now() - 10_000;
+  const sameMinute = Math.floor(sameBaseMs / 60000);
+  db.prepare("DELETE FROM cfsm_samples WHERE node_id='cfsm-1' AND minute >= ?").run(sameMinute - 2);
+  // Pre-baseline sample in sameMinute - 1 (must be skipped because received_ms < baseline_at_ms)
+  db.prepare("INSERT INTO cfsm_samples VALUES (?,?,?,?)").run("cfsm-1", sameMinute - 1, sameBaseMs - 60_000, JSON.stringify({ net_rx: "500", net_tx: "500", boot_time: String(bootMs) }));
+  assert.equal((await baselineReq("POST", "/api/cfsm/traffic-baseline", {
+    node_id: "cfsm-1", used_bytes: 1000, total_bytes: 100_000_000_000,
+    observed_at: new Date(sameBaseMs).toISOString(), valid_until: validUntil,
+    baseline_rx: "1000", baseline_tx: "1000", baseline_boot_ms: bootMs,
+  })).status, 200);
+  // Report B finishes first in the SAME minute with rx=1500, overwriting cfsm_samples(sameMinute)
+  db.prepare("INSERT OR REPLACE INTO cfsm_samples VALUES (?,?,?,?)").run("cfsm-1", sameMinute, sameBaseMs + 2000, JSON.stringify({ net_rx: "1500", net_tx: "1000", boot_time: String(bootMs) }));
+  await updateTrafficOnReport(d1, "cfsm-1", { net_rx: "1500", net_tx: "1000", boot_time: String(bootMs) }, sameBaseMs + 2000);
+  // Report A (sameMinute, t+1000, reset rx=50) arrives late with no surviving prior sample in [baseline_at, now)
+  await updateTrafficOnReport(d1, "cfsm-1", { net_rx: "50", net_tx: "1000", boot_time: String(bootMs) }, sameBaseMs + 1000);
+  const sameMinFallback = (await (await baselineReq("GET", "/api/cfsm/traffic-baseline?node_id=cfsm-1")).json()).baseline;
+  assert.equal(sameMinFallback.status, "recalibrate");
+  assert.equal(sameMinFallback.reason, "counter_reset");
+}
+
 db.close();
 console.log("PASS cfsm migration, protocol, authentication and history");
