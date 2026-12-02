@@ -23,7 +23,7 @@ export function PingPanels({ name, bars, latency, loss, onOpen, loading, error, 
     const unavailable = client && metric === "loss" && !clientFailureRate;
     const placeholder = zeroMissing && (unavailable || (value === undefined && !latencyText));
     const panel = <><span className="fact-row"><span>{label}</span><i /><span title={probeFailureRate && metric === "loss" ? "Agent 最近最多六次探测的失败比例；TCP 模式为连接失败，并非 IP 层丢包率" : clientFailureRate && metric === "loss" ? "最近 10 条记录中有效 URLTest 样本的失败率，非 ICMP 丢包" : placeholder ? "占位值，非实测" : unavailable ? "\u672a\u6d4b\u91cf\u4e22\u5305" : undefined}>{placeholder ? metric === "latency" ? "0 ms" : "0.0%" : unavailable ? "\u2014" : metric === "latency" && latencyText ? latencyText : value === undefined ? "—" : metric === "latency" ? `${Math.round(value)} ms` : `${value.toFixed(1)}%`}</span></span>
-      <span className="ping-samples" role={unavailable ? undefined : "img"} aria-label={unavailable ? undefined : clientFailureRate ? "URLTest 采样条：左旧右新；失败率色条中红色表示失败，灰色表示缺测" : client ? "客户端 URLTest 采样条：左旧右新，缺测、切换及失败显示为缺失" : `${label}采样条：左旧右新，颜色表示分段均值`}>
+      <span className="ping-samples" role={unavailable ? undefined : "img"} aria-label={unavailable ? undefined : clientFailureRate ? "URLTest 最近一小时采样条：左旧右新，每格六分钟，灰色表示缺测" : client ? "客户端 URLTest 采样条：左旧右新，缺测、切换及失败显示为缺失" : `${label}采样条：左旧右新，颜色表示分段均值`}>
         {!unavailable && bars.map((bar, index) => {
           const tooltip = bar.tooltip || error || (loading ? "加载中" : bar.time === undefined ? "暂无数据" : pingSampleTooltip(bar.time, bar[metric], metric));
           return <span key={index} tabIndex={0} role="img" aria-label={tooltip} data-tooltip={tooltip} className={`ping-sample ${pingTone(bar[metric], metric)}`} />;

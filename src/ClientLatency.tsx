@@ -16,7 +16,8 @@ export type ClientSample = {
   delay_ms: number | null;
   segment: string;
 };
-export type ClientGroup = { id: string; alias: string; samples: ClientSample[] };
+export type ClientBucket = { start_ms: number; latency_ms: number | null; failure_pct: number | null };
+export type ClientGroup = { id: string; alias: string; samples: ClientSample[]; buckets?: ClientBucket[] };
 
 export function clientLatencyInRange(samples: ClientSample[], range: DetailRange, now: number) {
   const start = now - Number.parseInt(range, 10) * 3600_000;
@@ -53,6 +54,7 @@ export function clientLatencyRows(samples: ClientSample[]) {
 
 export function useClientLatency() {
   const [samples, setSamples] = useState<ClientSample[]>([]);
+  const [buckets, setBuckets] = useState<Record<string, ClientBucket[]>>({});
   const [available, setAvailable] = useState(false);
   const [checkedAt, setCheckedAt] = useState(Date.now);
   useEffect(() => {
@@ -63,9 +65,9 @@ export function useClientLatency() {
       if (loading) return;
       loading = true;
       try {
-        const data = await requestJson<{ version: number; samples: ClientSample[] }>("/api/client-latency/v1/samples?summary=1", { signal: controller.signal, cache: "no-store" });
+        const data = await requestJson<{ version: number; samples: ClientSample[]; buckets?: Record<string, ClientBucket[]> }>("/api/client-latency/v1/samples?summary=1", { signal: controller.signal, cache: "no-store" });
         if (data.version !== 1 || !Array.isArray(data.samples)) throw new Error("invalid response");
-        if (active) { setSamples(data.samples); setAvailable(true); }
+        if (active) { setSamples(data.samples); setBuckets(data.buckets ?? {}); setAvailable(true); }
       } catch {
         if (active) setAvailable(false);
       } finally {
@@ -83,7 +85,7 @@ export function useClientLatency() {
     group.push(sample);
     grouped.set(sample.group_id, group);
   }
-  return { groups: [...grouped].map(([id, entries]) => ({ id, alias: entries[entries.length - 1].group_alias, samples: entries })), available, checkedAt };
+  return { groups: [...grouped].map(([id, entries]) => ({ id, alias: entries[entries.length - 1].group_alias, samples: entries, buckets: buckets[id] })), available, checkedAt };
 }
 
 function status(sample?: ClientSample) {
@@ -120,8 +122,17 @@ export function ClientLatencySummary({ group, onOpen, now = Date.now(), zeroMiss
   }
   const recent = bars.slice(-10);
   const padded = [...Array.from({ length: 10 - recent.length }, () => ({})), ...recent];
+  const hourBars = Array.from({ length: 10 }, (_, i) => {
+    const bucket = group.buckets?.[i];
+    if (!bucket || !Number.isFinite(bucket.start_ms)) return {};
+    const start = new Date(bucket.start_ms).toLocaleTimeString("zh-CN", {hour12:false});
+    const end = new Date(bucket.start_ms + 360000).toLocaleTimeString("zh-CN", {hour12:false});
+    const latency = typeof bucket.latency_ms === "number" && Number.isFinite(bucket.latency_ms) && bucket.latency_ms >= 0 ? bucket.latency_ms : undefined;
+    const loss = typeof bucket.failure_pct === "number" && Number.isFinite(bucket.failure_pct) && bucket.failure_pct >= 0 && bucket.failure_pct <= 100 ? bucket.failure_pct : undefined;
+    return { latency, loss, tooltip: `${start}–${end} · 延迟均值 ${latency === undefined ? "缺测" : `${Math.round(latency)} ms`} · 失败率 ${loss === undefined ? "缺测" : `${loss.toFixed(1)}%`}` };
+  });
   return <PingSummaryLayout>
-    <PingPanels name={group.alias} bars={healthEnabled && !health.fresh ? padded.map(() => ({})) : padded} latency={(!healthEnabled || health.fresh) && latest?.status === "ok" ? latest.delay_ms ?? undefined : undefined} loss={healthEnabled ? health.failureRate : undefined} zeroMissing={healthEnabled ? false : zeroMissing}
+    <PingPanels name={group.alias} bars={healthEnabled ? health.fresh ? hourBars : hourBars.map(() => ({})) : padded} latency={(!healthEnabled || health.fresh) && latest?.status === "ok" ? latest.delay_ms ?? undefined : undefined} loss={healthEnabled ? health.failureRate : undefined} zeroMissing={healthEnabled ? false : zeroMissing}
       latencyText={healthEnabled && latest && !health.fresh ? "已过期" : !healthEnabled && latest?.status === "failed" ? "测速失败" : undefined} client clientFailureRate={healthEnabled} latencyFailed={healthEnabled && health.fresh && latest?.status === "failed"} onOpen={onOpen} />
   </PingSummaryLayout>;
 }

@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { cfsmReport, cfsmNodes, cfsmHistory, cfsmTrafficBaseline } from "../worker/cfsm.ts";
 import { advanceTrafficState, parseCounter } from "../worker/cfsm-traffic.ts";
 import worker from "../worker/index.ts";
+import { clientLatency } from "../worker/client-latency.ts";
 import { resolve } from "node:path";
 const db = new DatabaseSync(":memory:");
 for (const path of ["0001_client_latency.sql", "0002_client_quota.sql", "0003_client_rate.sql", "0004_client_latency_sequence.sql"]) db.exec(readFileSync(resolve("migrations", path), "utf8"));
@@ -13,6 +14,27 @@ db.exec(readFileSync(resolve("migrations/0005_cfsm_samples.sql"), "utf8"));
 db.exec(readFileSync(resolve("migrations/0006_cfsm_ping_summary.sql"), "utf8"));
 assert.deepEqual(db.prepare("SELECT * FROM client_latency").get(), before);
 const d1 = { prepare(sql) { let params = []; return { bind(...args) { params = args; return this; }, async run() { const r = db.prepare(sql).run(...params); return { meta: { changes: Number(r.changes) } }; }, async first() { return db.prepare(sql).get(...params); }, async all() { return { results: db.prepare(sql).all(...params) }; } }; } };
+{
+  const now = Date.now();
+  const insert = db.prepare("INSERT INTO client_latency (writer_id,id,group_id,group_alias,measured_at,measured_ms,observed_at,node,status,delay_ms,segment) VALUES (?,?,?,?,?,?,?,?,?,?,?)");
+  for (const [id, offset, status, delay] of [["hour-a", 3599999, "ok", 100], ["hour-b", 3599998, "failed", null], ["hour-c", 3239999, "ok", 200], ["hour-d", 1000, "unknown", null]]) {
+    const t = now-offset; insert.run("test",id,"hour-group","Hour",new Date(t).toISOString(),t,new Date(now).toISOString(),null,status,delay,"seg");
+  }
+  const originalNow = Date.now; Date.now = () => now;
+  try {
+    const body = await (await clientLatency(new Request("https://example.test/api/client-latency/v1/samples?summary=1"), {CLIENT_LATENCY_DB:d1})).json();
+    assert.equal(body.buckets["hour-group"].length,10);
+    assert.equal(body.buckets["hour-group"][0].latency_ms,100);
+    assert.equal(body.buckets["hour-group"][0].failure_pct,50);
+    assert.equal(body.buckets["hour-group"][1].latency_ms,200);
+    assert.equal(body.buckets["hour-group"][2].failure_pct,null);
+    assert.equal(body.buckets["hour-group"][9].failure_pct,null);
+    assert.equal(body.samples.filter(s => s.group_id === "hour-group").length,4);
+    const plan = db.prepare("EXPLAIN QUERY PLAN SELECT measured_ms FROM client_latency INDEXED BY client_latency_group_time WHERE group_id = ? AND measured_ms >= ? AND measured_ms < ?").all("hour-group",now-3600000,now);
+    assert.ok(plan.some(row => String(row.detail).includes("client_latency_group_time")));
+  } finally { Date.now = originalNow; }
+  db.prepare("DELETE FROM client_latency WHERE writer_id = ?").run("test");
+}
 const nodes = [
   { id: "cfsm-3", name: "Third", secret: "secret-three" },
   { id: "cfsm-1", name: "First", secret: "secret-one" },

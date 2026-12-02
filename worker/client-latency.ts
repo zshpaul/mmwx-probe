@@ -81,6 +81,7 @@ export async function clientLatency(request: Request, env: LatencyEnv): Promise<
       return json({ version: 1, samples, next_after, has_more: results.length === limit });
     }
     if (url.searchParams.get("summary") === "1") {
+      const now = Date.now();
       const { results } = await db.prepare(`WITH RECURSIVE groups(group_id) AS (
         SELECT MIN(group_id) FROM client_latency
         UNION ALL SELECT (SELECT MIN(group_id) FROM client_latency WHERE group_id > groups.group_id)
@@ -90,7 +91,23 @@ export async function clientLatency(request: Request, env: LatencyEnv): Promise<
           SELECT rowid FROM client_latency WHERE group_id = groups.group_id AND measured_ms >= ?
           ORDER BY measured_ms DESC, rowid DESC LIMIT 10
         ) ORDER BY sample.measured_ms ASC, sample.rowid ASC`).bind(cutoff).all();
-      return json({ version: 1, samples: results });
+      const groups = [...new Set(results.map(row => String(row.group_id)))];
+      const buckets: Record<string, { start_ms: number; latency_ms: number | null; failure_pct: number | null }[]> = {};
+      for (const id of groups) {
+        const aggregated = await db.prepare(`SELECT CAST((measured_ms - ?) / 360000 AS INTEGER) AS slot,
+          AVG(CASE WHEN status = 'ok' AND delay_ms >= 0 THEN delay_ms END) AS latency_ms,
+          SUM(CASE WHEN status = 'failed' AND delay_ms IS NULL THEN 1 ELSE 0 END) AS failures,
+          SUM(CASE WHEN (status = 'ok' AND delay_ms >= 0) OR (status = 'failed' AND delay_ms IS NULL) THEN 1 ELSE 0 END) AS valid
+          FROM client_latency INDEXED BY client_latency_group_time
+          WHERE group_id = ? AND measured_ms >= ? AND measured_ms < ? GROUP BY slot`)
+          .bind(now - 3600000, id, now - 3600000, now).all<{ slot: number; latency_ms: number | null; failures: number; valid: number }>();
+        const bySlot = new Map(aggregated.results.map(row => [row.slot, row]));
+        buckets[id] = Array.from({ length: 10 }, (_, slot) => {
+          const row = bySlot.get(slot);
+          return { start_ms: now - 3600000 + slot * 360000, latency_ms: row?.latency_ms ?? null, failure_pct: row && row.valid > 0 ? 100 * row.failures / row.valid : null };
+        });
+      }
+      return json({ version: 1, samples: results, buckets });
     }
     if (url.searchParams.get("paged") === "1") {
       const cursor = url.searchParams.get("cursor");
