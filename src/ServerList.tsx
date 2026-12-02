@@ -7,6 +7,11 @@ import { trafficReading, trafficUsageLabel } from "./traffic-display";
 import { bytes, isNumber, nodeLocation, percent, ratio, speed } from "./emerald-model";
 import { loadAverageTitle } from "./telemetry-display";
 import { serverDetailHref } from "./probe-view";
+import { clientHealth, type ClientGroup, type ClientPresence } from "./ClientLatency";
+import { quotaUsage, type ClientQuota, type QuotaMode } from "./client-quota";
+import type { ClientRate } from "./client-rate";
+
+export type ClientTableRow = { group: ClientGroup; presence: ClientPresence; quota?: ClientQuota; quotaMode?: QuotaMode; rate?: ClientRate };
 
 const columns = [
   { key: "status", label: "状态" }, { key: "os", label: "系统" }, { key: "name", label: "节点" },
@@ -35,7 +40,7 @@ function TrafficMetric({ server, now }: { server: ProbeServer; now: number }) {
   const title = snapshot ? `人工快照报告或录入时间：${snapshot.reported_at}；${snapshot.used} / ${snapshot.total} ${snapshot.unit}；有效至 ${snapshot.valid_until}，不会自动累计` : `${trafficUsageLabel(server)}：${bytes(reading.used)}${reading.total ? ` / ${bytes(reading.total)}` : ""}`;
   return <Metric label="流量" value={ratio(reading.used, reading.total)} title={title} />;
 }
-export function ServerList({ nodes, tri, onPing, now = Date.now() }: { nodes: { server: ProbeServer; index: number }[]; tri?: ProbePayload["tri_isp"]; onPing: (index: number) => void; now?: number }) {
+export function ServerList({ nodes, tri, onPing, clients = [], onClientPing, now = Date.now() }: { nodes: { server: ProbeServer; index: number }[]; tri?: ProbePayload["tri_isp"]; onPing: (index: number) => void; clients?: ClientTableRow[]; onClientPing?: (id: string) => void; now?: number }) {
   const [sort, setSort] = useState<{ key: SortKey; direction: number }>();
   const sorted = [...nodes].sort((left, right) => {
     if (!sort) return 0;
@@ -57,5 +62,22 @@ export function ServerList({ nodes, tri, onPing, now = Date.now() }: { nodes: { 
       <span className="table-speed"><span className="upload"><ChevronUp size={12} />{speed(server.upload_speed)}</span><span className="download"><ChevronDown size={12} />{speed(server.download_speed)}</span></span>
       <button className="table-ping" aria-label={`${server.name || "节点"} 三网延迟`} onClick={() => onPing(index)}><EmeraldPingSummary server={server} index={index} tri={tri} onOpen={() => onPing(index)} compact /></button>
     </div>)}
+    {clients.map(({ group, presence, quota, quotaMode, rate }) => {
+      const usage = quotaUsage(quota, quotaMode);
+      const health = clientHealth(group.samples, now);
+      const latency = health.fresh && health.latest?.status === "ok" ? health.latest.delay_ms : undefined;
+      const rateTime = rate ? Date.parse(rate.observed_at) : NaN;
+      const freshRate = presence === "online" && Number.isFinite(rateTime) && rateTime <= now && now - rateTime <= 30_000 ? rate : undefined;
+      const state = presence === "online" ? "在线" : presence === "offline" ? "离线" : "状态未知";
+      return <div key={`client-${group.id}`} className={`server-row ${presence === "offline" ? "offline" : ""}`}>
+        <span className="column-status" title={state} aria-label={state}><span className={`status-dot ${presence === "offline" ? "down" : presence === "unknown" ? "pending" : ""}`} /></span>
+        <span className="column-os" />
+        <span className="column-name"><strong>{group.alias}</strong><small>客户端代理 · {state}</small></span>
+        <Metric label="CPU" /><Metric label="内存" /><Metric label="硬盘" />
+        <Metric label="流量" value={ratio(usage.used, usage.total)} title={quota ? `订阅快照：${bytes(usage.used)} / ${bytes(usage.total)}；更新时间 ${quota.updated_at}，非实时值` : "订阅流量暂无数据"} />
+        <span className="table-speed"><span className="upload"><ChevronUp size={12} />{speed(freshRate?.upload_bps)}</span><span className="download"><ChevronDown size={12} />{speed(freshRate?.download_bps)}</span></span>
+        <button className="table-ping" aria-label={`查看 ${group.alias} 客户端代理延迟历史`} onClick={() => onClientPing?.(group.id)} title="客户端 URLTest 延迟"><span>代理 {typeof latency === "number" ? `${Math.round(latency)} ms` : health.fresh && health.latest?.status === "failed" ? "失败" : "—"}</span></button>
+      </div>;
+    })}
   </div>;
 }
