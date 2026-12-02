@@ -94,3 +94,18 @@ export function dailyTrafficRows(
   }
   return rows.slice(-7)
 }
+
+/** A manually recorded provider reading; never extrapolate beyond its stated interval. */
+export function cfsmTrafficSnapshot(server: ProbeServer, now: number) {
+  const s = server.cfsm_traffic_snapshot
+  if (!s || !Number.isFinite(now) || !Number.isFinite(s.used) || s.used < 0 || !Number.isFinite(s.total) || s.total <= 0 || s.unit !== 'GB') return undefined
+  const observed = Date.parse(s.reported_at), until = Date.parse(s.valid_until)
+  if (!Number.isFinite(observed) || !Number.isFinite(until) || now < observed || now >= until || observed >= until) return undefined
+  return s
+}
+
+export function trafficReading(server: ProbeServer, now: number) {
+  const snapshot = cfsmTrafficSnapshot(server, now)
+  if (snapshot) return { used: snapshot.used, total: snapshot.total, snapshot }
+  return { used: billableTraffic(server), total: server.traffic_limit, snapshot: undefined }
+}
