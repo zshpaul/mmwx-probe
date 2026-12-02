@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { EmeraldPingSummary, PingPanels } from "./EmeraldPing";
+import { EmeraldPingSummary, PingHistory, PingPanels } from "./EmeraldPing";
 import { pingSummary, pingHistoryRows, pingSampleTooltip, pingTone, smoothPingRows } from "./emerald-ping";
 import { financeSummary } from "./emerald-model";
 import type { ProbeServer } from "./types";
@@ -34,6 +34,15 @@ const cfsmWithLegacyTargets = renderToStaticMarkup(<EmeraldPingSummary server={c
 check(cfsmWithLegacyTargets.includes("20ms") && !cfsmWithLegacyTargets.includes("旧目标"), "CFSM snapshot must use its own carrier identity");
 check(!cfsmMarkup.includes("加载中") && cfsmMarkup.includes("ping-sample missing"), "CFSM history slots must remain missing without a request");
 check(!shouldPrefetchPingHistory(cfsm, false) && !shouldPrefetchPingHistory(cfsm, true), "CFSM cards must not prefetch");
+for (const id of ["cfsm-1", "cfsm-2"]) {
+  const dialog = renderToStaticMarkup(<PingHistory server={{...cfsm, cfsm_id:id}} index={0} dialog />);
+  for (const range of ["1H", "6H", "12H", "24H"]) check(dialog.includes(`>${range}</button>`), `Missing ${range}`);
+  check(!dialog.includes(">7D</button>") && !dialog.includes(">30D</button>"), "CFSM dialog must not offer long ranges");
+  check(!dialog.includes("三网结果为 Agent") && dialog.includes("丢包率") && dialog.includes("并非 IP 层丢包率"), "CFSM dialog must explain its label concisely");
+}
+const detail = renderToStaticMarkup(<PingHistory server={cfsm} index={0} showRoutes />);
+check(detail.includes(">7D</button>") && detail.includes(">30D</button>") && detail.includes("三网结果为 Agent"), "Detail history remains unchanged");
+check(cfsmMarkup.includes("丢包率") && cfsmMarkup.includes("并非 IP 层丢包率"), "CFSM card label must explain probe failure semantics");
 const summaryNode: ProbeServer = { ...cfsm, last_seen: "2026-12-02T02:00:00Z", ping_summary: [Array.from({length:60}, (_, i) => i === 59 ? [100, 0] : [-1, -1]), Array.from({length:60}, (_, i) => i === 59 ? [-1, 100] : [-1, -1])] };
 const summaryMarkup = renderToStaticMarkup(<EmeraldPingSummary server={summaryNode} onOpen={() => {}} />);
 check(summaryMarkup.includes("100 ms") && summaryMarkup.includes("50.0%"), "CFSM summary must preserve real failure and missing values");
