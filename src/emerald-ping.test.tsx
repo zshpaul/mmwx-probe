@@ -3,6 +3,7 @@ import { EmeraldPingSummary, PingPanels } from "./EmeraldPing";
 import { pingSummary, pingHistoryRows, pingSampleTooltip, pingTone, smoothPingRows } from "./emerald-ping";
 import { financeSummary } from "./emerald-model";
 import type { ProbeServer } from "./types";
+import { shouldPrefetchPingHistory } from "./use-ping-history";
 
 function check(condition: boolean, message: string) {
   if (!condition) throw new Error(message);
@@ -21,6 +22,19 @@ check(pingTone(240, "latency") === "level-3" && pingTone(9.1, "loss") === "level
 const markup = renderToStaticMarkup(<EmeraldPingSummary server={server} onOpen={() => {}} />);
 for (const text of ["三网", "20ms", "40ms", "—", "加载中", "Example 延迟"]) check(markup.includes(text), `Missing card content: ${text}`);
 check(!markup.includes("采样 1"), "Sequence tooltip must not remain");
+const cfsm = { ...server, cfsm_id: "cfsm-1", ping: [
+  { ...server.ping![0], key: "ct" },
+  { ...server.ping![1], key: "cu" },
+  { key: "node_1_v6", isp: "telecom", label: "电信 IPv6", current_ms: 999, loss_pct: 0, buckets: [] },
+] };
+const cfsmMarkup = renderToStaticMarkup(<EmeraldPingSummary server={cfsm} onOpen={() => {}} />);
+check(cfsmMarkup.includes("20ms") && cfsmMarkup.includes("40ms") && cfsmMarkup.includes("查看延迟历史"), "CFSM snapshot and history action must remain visible");
+check(!cfsmMarkup.includes("999ms"), "CFSM homepage must show IPv4 only");
+const cfsmWithLegacyTargets = renderToStaticMarkup(<EmeraldPingSummary server={cfsm} tri={{ enabled: true, targets: [{ isp: "telecom", key: "legacy-target", label: "旧目标" }] }} onOpen={() => {}} />);
+check(cfsmWithLegacyTargets.includes("20ms") && !cfsmWithLegacyTargets.includes("旧目标"), "CFSM snapshot must use its own carrier identity");
+check(!cfsmMarkup.includes("加载中") && !cfsmMarkup.includes("ping-samples"), "CFSM cards must not imply preloaded history");
+check(!shouldPrefetchPingHistory(cfsm, false) && !shouldPrefetchPingHistory(cfsm, true), "CFSM cards must not prefetch");
+check(shouldPrefetchPingHistory(server, false) && !shouldPrefetchPingHistory(server, true), "Legacy card and list polling must remain unchanged");
 const timed = pingSummary(server.ping!, { generated_at: 36059, bucket_sec: 1800 });
 check(timed.bars[0].time === 34200 && timed.bars[1].time === 35100, "Segments must use time boundaries, not last samples");
 const clock = new Date(2026, 10, 10, 9, 8, 7).getTime() / 1000;

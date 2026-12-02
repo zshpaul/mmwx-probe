@@ -5,6 +5,7 @@ import type { ProbeServer } from "./types";
 
 let subscribers = 0;
 const visibility = () => pingCache.setVisible(document.visibilityState === "visible");
+export const shouldPrefetchPingHistory = (server: ProbeServer, compact: boolean) => !compact && !server.cfsm_id;
 export function subscribePingHistory(index: number, range: DetailRange, identity: string, listener: () => void, enabled: boolean, id?: string) {
   if (!enabled) return () => {};
   if (subscribers++ === 0) {

@@ -32,6 +32,32 @@ assert.deepEqual(data.servers.map(server => [server.cfsm_id, server.name]), [["c
 assert.equal(data.servers[1].mem_total, 1024 ** 3);
 assert.deepEqual(data.servers[1].ping.map(x => [x.current_ms,x.loss_pct]), [[-1,-1],[-1,100],[32,16]]);
 assert.ok(!JSON.stringify(data).includes("secret-"));
+const metadata = { region_country:"US", region_city:"Los Angeles", renewal_price_cny:2.99, renewal_cycle:"month", cfsm_traffic_reset_day:30, cfsm_traffic_reset_time:"00:05:00", cfsm_traffic_allowance:"100 G", cfsm_traffic_mode:"both", cfsm_expiry_rule:"day_after_30_1000_hkt" };
+const metadataEnv = { ...env, CFSM_NODES: JSON.stringify(nodes.map(node => node.id === "cfsm-1" ? { ...node, metadata } : node)) };
+const metadataServers = (await (await cfsmNodes(metadataEnv)).json()).servers;
+assert.deepEqual(Object.fromEntries(Object.keys(metadata).map(key => [key, metadataServers[1][key]])), metadata);
+assert.equal(metadataServers[1].expires_at, undefined);
+assert.equal(metadataServers[1].traffic_limit, undefined);
+assert.equal(metadataServers[0].region_country, undefined);
+assert.ok(!JSON.stringify(metadataServers).includes("secret-"));
+const emptyMetadataEnv = { ...env, CFSM_NODES: JSON.stringify([{id:"never-reported", name:"Offline", secret:"not-a-real-secret", metadata}]) };
+const emptyMetadataServer = (await (await cfsmNodes(emptyMetadataEnv)).json()).servers[0];
+assert.equal(emptyMetadataServer.online, false);
+assert.equal(emptyMetadataServer.renewal_price_cny, 2.99);
+assert.equal(emptyMetadataServer.region_city, "Los Angeles");
+for (const badMetadata of [
+  null, [], { region_country:"usa" }, { region_city:" " },
+  { renewal_price_cny:-1 }, { renewal_price_cny:"2.99" }, { renewal_cycle:"unknown" },
+  { cfsm_traffic_reset_day:0 }, { cfsm_traffic_reset_day:32 }, { cfsm_traffic_reset_day:1.5 },
+  { cfsm_traffic_reset_time:"00:05:00" }, { cfsm_traffic_reset_day:30, cfsm_traffic_reset_time:"24:00:00" },
+  { cfsm_traffic_reset_day:30, cfsm_traffic_reset_time:"00:05" }, { cfsm_traffic_reset_day:30, cfsm_traffic_reset_time:"00:60:00" },
+  { cfsm_traffic_allowance:"100 \u0000" }, { cfsm_renewal_day:32 }, { cfsm_next_renewal_at:"2026-12-31" },
+  { cfsm_next_renewal_at:"2027-02-31T00:00:00+08:00" }, { cfsm_next_renewal_at:"2026-12-31T00:00:00+14:30" },
+  { cfsm_expiry_rule:"month_end" }, { cfsm_traffic_mode:"upload" },
+  { secret:"leak" }, { expires_at:"2027-01-01" },
+]) {
+  assert.equal((await cfsmNodes({...env, CFSM_NODES:JSON.stringify([{...nodes[0],metadata:badMetadata}])})).status, 503);
+}
 assert.equal(db.prepare("SELECT count(*) AS n FROM cfsm_samples").get().n, 3);
 assert.ok(!db.prepare("SELECT metrics FROM cfsm_samples LIMIT 1").get().metrics.includes("secret"));
 const hist = await (await cfsmHistory(new Request("https://example.test/api/cfsm/history?id=cfsm-1&range=1h"),env)).json();
@@ -106,6 +132,48 @@ assert.equal(longHistory.samples.find(sample => sample.minute === bucketStart + 
 assert.equal(longHistory.samples.some(sample => sample.minute === bucketStart + 1), false);
 const past = await (await cfsmHistory(new Request(`https://example.test/api/cfsm/history?id=cfsm-1&range=1h&before=${bucketStart + 1}`),env)).json();
 assert.equal(past.samples.at(-1).server.cpu_pct, 10);
+// Compare minute-sized history with the original grouped query, including
+// gaps, boundaries, another node, and a fixed historical endpoint.
+for (const offset of [-60, -59, 1]) {
+  const sampleMinute = oldMinute + offset;
+  db.prepare("INSERT INTO cfsm_samples VALUES (?,?,?,?)").run("cfsm-1", sampleMinute, sampleMinute * 60000, "{}");
+}
+for (const [range, duration] of [["1h",60],["6h",360],["12h",720],["24h",1440]]) {
+  const end = oldMinute;
+  const original = db.prepare("SELECT s.minute FROM cfsm_samples s JOIN (SELECT MAX(minute) AS minute FROM cfsm_samples WHERE node_id = ? AND minute > ? AND minute <= ? GROUP BY CAST(minute / ? AS INTEGER)) b ON s.node_id = ? AND s.minute = b.minute ORDER BY s.minute")
+    .all("cfsm-1", end - duration, end, 1, "cfsm-1").map(row => row.minute);
+  const actual = await (await cfsmHistory(new Request(`https://example.test/api/cfsm/history?id=cfsm-1&range=${range}&before=${end}`),env)).json();
+  assert.deepEqual(actual.samples.map(sample => sample.minute), original);
+  assert.equal(actual.bucket_sec, 60);
+  if (range === "1h") assert.deepEqual(actual.samples.map(sample => sample.minute), [end - 59, end]);
+}
+for (const [range, duration, step] of [["7d",10080,10],["30d",43200,60]]) {
+  const end = oldMinute;
+  const original = db.prepare("SELECT s.minute FROM cfsm_samples s JOIN (SELECT MAX(minute) AS minute FROM cfsm_samples WHERE node_id = ? AND minute > ? AND minute <= ? GROUP BY CAST(minute / ? AS INTEGER)) b ON s.node_id = ? AND s.minute = b.minute ORDER BY s.minute")
+    .all("cfsm-1", end - duration, end, step, "cfsm-1").map(row => row.minute);
+  const actual = await (await cfsmHistory(new Request(`https://example.test/api/cfsm/history?id=cfsm-1&range=${range}&before=${end}`),env)).json();
+  assert.deepEqual(actual.samples.map(sample => sample.minute), original);
+  assert.equal(actual.bucket_sec, step * 60);
+}
+// Only the explicitly enrolled node's new samples may interpret node_1..3.
+const customMetrics = { ping_node_1: "42", loss_node_1: "0", ping_node_2: false, loss_node_2: "100", ping_node_3: "0", loss_node_3: "16", ping_node_4: "999" };
+assert.equal((await send("cfsm-2", "secret-two", customMetrics)).status, 200);
+assert.equal((await (await cfsmNodes(env)).json()).servers[2].ping.length, 3);
+const v6Env = { ...env, CFSM_NODES: JSON.stringify(nodes.map(node => node.id === "cfsm-1" ? { ...node, ipv6_nodes: true } : node)) };
+assert.equal((await (await cfsmHistory(new Request(`https://example.test/api/cfsm/history?id=cfsm-1&range=1h&before=${oldMinute}`),v6Env)).json()).samples.at(-1).server.ping.length, 3);
+assert.equal((await cfsmReport(new Request("https://example.test/api/cfsm/report", { method:"POST", body:JSON.stringify({id:"cfsm-1",secret:"secret-one",metrics:customMetrics}) }),v6Env)).status, 200);
+const six = (await (await cfsmNodes(v6Env)).json()).servers[1].ping;
+assert.deepEqual(six.map(x => x.key), ["ct", "cu", "cm", "node_1_v6", "node_2_v6", "node_3_v6"]);
+assert.deepEqual(six.slice(3).map(x => [x.current_ms,x.loss_pct]), [[42,0],[-1,100],[0,16]]);
+const v6History = await (await cfsmHistory(new Request("https://example.test/api/cfsm/history?id=cfsm-1&range=1h"),v6Env)).json();
+assert.deepEqual(v6History.samples.at(-1).server.ping.slice(3).map(x => [x.current_ms,x.loss_pct]), [[42,0],[-1,100],[0,16]]);
+const v6Stored = JSON.parse(db.prepare("SELECT metrics FROM cfsm_samples WHERE node_id=? ORDER BY minute DESC LIMIT 1").get("cfsm-1").metrics);
+assert.equal(v6Stored.ipv6_nodes, true);
+assert.equal("ping_node_4" in v6Stored, false);
+const unregisteredStored = JSON.parse(db.prepare("SELECT metrics FROM cfsm_samples WHERE node_id=? ORDER BY minute DESC LIMIT 1").get("cfsm-2").metrics);
+assert.equal("ping_node_1" in unregisteredStored, false);
+assert.equal("ipv6_nodes" in unregisteredStored, false);
+assert.equal((await cfsmNodes({...env, CFSM_NODES: JSON.stringify([{...nodes[0], ipv6_nodes:"true"}])})).status, 503);
 assert.equal((await cfsmReport(new Request("http://example.test/api/cfsm/report", {method:"POST",body:"{}"}),env)).status, 400);
 assert.equal((await cfsmReport(new Request("https://example.test/api/cfsm/report", {method:"POST",body:"x".repeat(32769)}),env)).status, 413);
 assert.deepEqual(await (await cfsmNodes({})).json(), {servers:[]});

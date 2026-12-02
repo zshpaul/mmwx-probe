@@ -1,4 +1,4 @@
-import { bytes, historyRows, priceCards, ratio, requestRange } from "./emerald-model";
+import { bytes, expiryTime, financeSummary, historyRows, priceCards, ratio, requestRange } from "./emerald-model";
 
 const assert = {
   equal(actual: unknown, expected: unknown) {
@@ -22,6 +22,19 @@ assert.equal(priceCards({ online: true, renewal_price_cny: 0, renewal_cycle: "mo
 assert.equal(priceCards({ online: true, renewal_price_cny: 10, renewal_cycle: "permanent" }, now).length, 2);
 assert.equal(priceCards({ online: true, expires_at: "invalid" }, now).length, 0);
 assert.equal(priceCards({ online: true, expires_at: "2026-01-01" }, now)[0].value, "已到期");
+const expiryRule = { cfsm_id: "cfsm-1", cfsm_expiry_rule: "day_after_30_1000_hkt" as const, renewal_price_cny: 2.99, renewal_cycle: "month" as const };
+const hk = (s: string) => Date.parse(`${s}+08:00`);
+assert.equal(expiryTime(expiryRule, hk("2026-12-02T12:00:00")), hk("2026-12-31T10:00:00"));
+assert.equal(expiryTime(expiryRule, hk("2026-04-30T12:00:00")), hk("2026-05-01T10:00:00"));
+assert.equal(expiryTime(expiryRule, hk("2026-05-01T09:59:59")), hk("2026-05-01T10:00:00"));
+assert.equal(expiryTime(expiryRule, hk("2026-05-01T10:00:00")), hk("2026-05-31T10:00:00"));
+assert.equal(expiryTime(expiryRule, hk("2027-01-31T10:00:00")), undefined);
+assert.equal(expiryTime(expiryRule, hk("2027-02-10T10:00:00")), undefined);
+assert.equal(expiryTime({...expiryRule, cfsm_next_renewal_at:"2027-02-28T10:00:00+08:00"}, hk("2027-02-10T10:00:00")), hk("2027-02-28T10:00:00"));
+assert.equal(priceCards(expiryRule, hk("2026-05-01T09:59:59")).find(card => card.label === "剩余时间")?.value, "1");
+assert.equal(priceCards(expiryRule, hk("2026-05-01T10:00:00")).find(card => card.label === "剩余时间")?.value, "30");
+assert.equal(financeSummary([expiryRule], hk("2026-12-02T12:00:00"))[0].estimated, 1);
+assert.equal(financeSummary([expiryRule], hk("2027-02-10T12:00:00"))[0].estimated, 0);
 assert.equal(requestRange("12h"), "24h");
 const end = 172800;
 const rows = historyRows({ generated_at: end, bucket_sec: 1800, buckets: 48, series: {

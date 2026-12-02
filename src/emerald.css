@@ -218,6 +218,8 @@ footer { padding-bottom: 56px; }
 .card-link::after { content: ""; position: absolute; inset: 0; border-radius: 8px; }
 .server-card:hover { background: var(--background); transform: translateY(-2px); box-shadow: 0 0 20px #0596691a, 0 0 0 1px #0596691a; }
 .emerald-ping { margin-top: 8px; }
+.ping-history-link { margin-top: 8px; padding: 0; border: 0; background: transparent; color: var(--muted); font-size: 11px; cursor: pointer; }
+.ping-history-link:hover { color: var(--text); }
 .carrier-values { display: flex; position: relative; }
 .carrier-values b { font-weight: 400; color: var(--muted); }
 .ping-text.level-0 { color: #059669; }.ping-text.level-1 { color: #16a34a; }.ping-text.level-2 { color: #65a30d; }.ping-text.level-3 { color: #f97316; }.ping-text.level-4 { color: #f43f5e; }
