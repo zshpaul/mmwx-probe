@@ -43,7 +43,7 @@ function TrafficMetric({ server, now }: { server: ProbeServer; now: number }) {
     const text = estimate.status === "active" ? undefined : estimate.status === "recalibrate" ? "需重校" : "已跨期";
     return <Metric label="流量" value={pct} text={text} />;
   }
-  const title = snapshot ? `人工快照报告或录入时间：${snapshot.reported_at}；${snapshot.used} / ${snapshot.total} ${snapshot.unit}；有效至 ${snapshot.valid_until}，不会自动累计` : `${trafficUsageLabel(server)}：${bytes(reading.used)}${reading.total ? ` / ${bytes(reading.total)}` : ""}`;
+  const title = snapshot ? undefined : `${trafficUsageLabel(server)}：${bytes(reading.used)}${reading.total ? ` / ${bytes(reading.total)}` : ""}`;
   return <Metric label="流量" value={ratio(reading.used, reading.total)} title={title} />;
 }
 export function ServerList({ nodes, tri, onPing, clients = [], onClientPing, now = Date.now() }: { nodes: { server: ProbeServer; index: number }[]; tri?: ProbePayload["tri_isp"]; onPing: (index: number) => void; clients?: ClientTableRow[]; onClientPing?: (id: string) => void; now?: number }) {

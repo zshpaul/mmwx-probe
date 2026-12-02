@@ -6,7 +6,7 @@ import { OsIcon, RegionFlag } from "./ServerSymbols";
 import { PingHistory } from "./EmeraldPing";
 import { billableTraffic, cfsmTrafficQuantity, trafficReading, trafficUsageLabel } from "./traffic-display";
 import { requestJson } from "./request-json";
-import { bytes, cfsmDetailRanges, detailRanges, historyRows, isNumber, nodeLocation, percent, priceCards, ratio, requestRange, speed, uptime, type DetailRange, type SystemResponse } from "./emerald-model";
+import { bytes, detailRanges, historyRows, isNumber, nodeLocation, percent, priceCards, ratio, requestRange, speed, uptime, type DetailRange, type SystemResponse } from "./emerald-model";
 const Trend = lazy(() => import("./Trend"));
 type InfoItem = { label: string; value?: ReactNode; icon: LucideIcon; wide?: boolean; title?: string; progress?: number; aside?: string };
 function InfoCard({ title, items, layout }: { title: string; items: InfoItem[]; layout: string }) {
@@ -44,8 +44,7 @@ export function ServerDetails({ server, index, updatedAt }: { server: ProbeServe
       }
     };
     void load();
-    const refreshMs = server.cfsm_id && range === "30d" ? 3600000 : server.cfsm_id && range === "7d" ? 600000 : 30000;
-    const timer = window.setInterval(() => void load(), refreshMs);
+    const timer = window.setInterval(() => void load(), 30000);
     return () => { controller.abort(); window.clearInterval(timer); };
   }, [index, range, server.cfsm_id]);
   const rows = useMemo(() => historyRows(history, range), [history, range]);
@@ -89,8 +88,7 @@ export function ServerDetails({ server, index, updatedAt }: { server: ProbeServe
       return <article className="price-card" key={card.label} title={card.title}><div><span>{card.label}</span><Icon size={20} /></div><p className={card.tone}><strong>{card.value}{largeCurrency && card.unit && ` ${card.unit.split(" / ")[0]}`}</strong>{card.unit && <small>{largeCurrency ? card.unit.includes(" / ") ? `/ ${card.unit.split(" / ")[1]}` : "" : card.unit}</small>}</p></article>;
     })}</section>}
     <section className="detail-information"><InfoCard title="硬件信息" items={hardware} layout="hardware" /><InfoCard title="系统信息" items={system} layout="system" /><InfoCard title="存储信息" items={storage} layout="storage" /><InfoCard title="网络信息" items={network} layout="network" /></section>
-    <div className="range-selector" role="group" aria-label="历史时间范围">{(server.cfsm_id ? cfsmDetailRanges : detailRanges).map(option => <button key={option} aria-pressed={range === option} onClick={() => setRange(option)}>{option.toUpperCase()}</button>)}</div>
-    {server.cfsm_id && (range === "7d" || range === "30d") && <p>长时间范围显示每 10 分钟或每小时最后一次上报；分钟原始记录保留约 30 天。</p>}
+    <div className="range-selector" role="group" aria-label="历史时间范围">{detailRanges.map(option => <button key={option} aria-pressed={range === option} onClick={() => setRange(option)}>{option.toUpperCase()}</button>)}</div>
     {error && <div role="status" className="notice error">{error}</div>}
     <Suspense fallback={<div className="empty">正在加载图表…</div>}><div className="charts">
       {present(server.cpu_pct, "cpu_pct") && <Trend title="CPU" summary={percent(server.cpu_pct)} unit="%" rows={rows} lines={[{ key: "cpu", name: "CPU", color: "#FF6B6B" }]} loading={loading} error={error} domain={[0, 100]} />}

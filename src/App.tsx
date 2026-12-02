@@ -39,11 +39,9 @@ export function ServerCard({ server, group, quota, rate, index, now, tri, onPing
     : trafficSnapshot
       ? `${trafficSnapshot.used} / ${trafficSnapshot.total} ${trafficSnapshot.unit}`
       : `${bytes(traffic)}${server.cfsm_traffic_allowance ? ` / ${server.cfsm_traffic_allowance}` : isNumber(server.traffic_limit) && server.traffic_limit > 0 ? ` / ${bytes(server.traffic_limit)}` : ""}`);
-  const serverTrafficTitle = trafficEstimate
+  const serverTrafficTitle = trafficEstimate || trafficSnapshot
     ? undefined
-    : trafficSnapshot
-      ? `人工快照报告或录入时间：${trafficSnapshot.reported_at}；有效至 ${trafficSnapshot.valid_until}，不会自动累计`
-      : server && trafficUsageLabel(server);
+    : server && trafficUsageLabel(server);
   const localPreview = typeof location !== "undefined" && ["localhost", "127.0.0.1"].includes(location.hostname) && new URLSearchParams(location.search).has("preview");
   const groupPrice = group ? clientGroupPrice(group.id, localPreview) : undefined;
   const prices = priceCards(server ?? groupPrice ?? {}, now);
@@ -76,7 +74,7 @@ export function ServerCard({ server, group, quota, rate, index, now, tri, onPing
       <div className={offline ? "stale-facts" : ""}>
         {(group || (server && (isNumber(server.upload_speed) || isNumber(server.download_speed)))) && <div className="fact-row"><span>速率</span><i />{server || placeholders || hasClientRate ? <span className="speed-pair" title={group ? rate ? `${group.alias}连接速率；采样时间：${new Date(rate.observed_at).toLocaleString("zh-CN", { hour12: false })}${dmitPlaceholders && (rate.upload_bps == null || rate.download_bps == null) ? "；未提供的方向显示占位值" : ""}` : dmitPlaceholders ? "占位值，非实测" : `${group.alias}连接速率暂不可用` : undefined}><span className="upload"><ChevronUp size={12} />{speed(server ? server.upload_speed : dmitPlaceholders ? rate?.upload_bps ?? 0 : rate?.upload_bps)}</span><span className="download"><ChevronDown size={12} />{speed(server ? server.download_speed : dmitPlaceholders ? rate?.download_bps ?? 0 : rate?.download_bps)}</span></span> : <span />}</div>}
         {(group || (server && isNumber(server.uptime))) && <div className="fact-row"><span>在线</span><i /><span title={placeholders ? "占位值，非实测" : undefined}>{server ? uptime(server.uptime) : placeholders ? "0" : ""}</span></div>}
-        {(group || price || remaining) && <div className="fact-row"><span>费用</span><i /><span title={[price?.title, Number.isFinite(groupExpiry) ? `到期时间（香港时间）：${new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Hong_Kong", dateStyle: "medium", timeStyle: "medium", hour12: false }).format(groupExpiry)}` : remaining?.title].filter(Boolean).join("；") || undefined}>{price && `${price.value}${price.unit ? ` ${price.unit}` : ""}`}{price && remaining && " · "}{remaining && <span className={remaining.tone}>{remaining.value}{remaining.unit && ` ${remaining.unit}`}</span>}</span></div>}
+        {(group || price || remaining) && <div className="fact-row"><span>费用</span><i /><span title={Number.isFinite(groupExpiry) ? `到期时间（香港时间）：${new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Hong_Kong", dateStyle: "medium", timeStyle: "medium", hour12: false }).format(groupExpiry)}` : remaining?.title}>{price && `${price.value}${price.unit ? ` ${price.unit}` : ""}`}{price && remaining && " · "}{remaining && <span className={remaining.tone}>{remaining.value}{remaining.unit && ` ${remaining.unit}`}</span>}</span></div>}
         {server ? <EmeraldPingSummary server={server} index={index} tri={tri} onOpen={onPing} /> : group && <ClientLatencySummary group={group} onOpen={onPing} now={now} zeroMissing={dmitPlaceholders} />}
       </div>
     </div>
