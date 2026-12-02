@@ -3,8 +3,30 @@ export interface CfsmEnv {
   CLIENT_LATENCY_DB?: D1Database;
   CFSM_NODES?: string;
 }
-type CfsmNode = { id: string; name: string; secret: string };
+type CfsmMetadata = {
+  region_country?: string;
+  region_city?: string;
+  renewal_price_cny?: number;
+  renewal_cycle?: "month" | "quarter" | "half_year" | "year" | "two_year" | "three_year" | "permanent";
+  cfsm_traffic_reset_day?: number;
+  cfsm_traffic_reset_time?: string;
+  cfsm_traffic_allowance?: string;
+  cfsm_renewal_day?: number;
+  cfsm_next_renewal_at?: string;
+  cfsm_expiry_rule?: "day_after_30_1000_hkt";
+  cfsm_traffic_mode?: "both";
+};
+type CfsmNode = { id: string; name: string; secret: string; ipv6_nodes?: boolean; metadata?: CfsmMetadata };
 type CfsmConfig = { status: "disabled" | "invalid"; nodes: [] } | { status: "enabled"; nodes: CfsmNode[] };
+
+function validRenewalTime(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  const match = /^(\d{4})-(\d{2})-(\d{2})T([01]\d|2[0-3]):([0-5]\d):([0-5]\d)(Z|[+-](?:0\d|1[0-4]):[0-5]\d)$/.exec(value);
+  if (!match || !Number.isFinite(Date.parse(value))) return false;
+  const year = Number(match[1]), month = Number(match[2]), day = Number(match[3]);
+  if (year < 100 || month < 1 || month > 12 || day < 1 || day > new Date(Date.UTC(year, month, 0)).getUTCDate()) return false;
+  return !/^[+-]14:(?!00)/.test(match[7]);
+}
 
 // Treat the whole registry as invalid if any entry is ambiguous or malformed.
 function configFor(env: CfsmEnv): CfsmConfig {
@@ -17,13 +39,32 @@ function configFor(env: CfsmEnv): CfsmConfig {
   const nodes: CfsmNode[] = [];
   for (const entry of parsed) {
     if (!entry || typeof entry !== "object" || Array.isArray(entry) ||
-      Object.keys(entry).some(key => !["id", "name", "secret"].includes(key))) return { status: "invalid", nodes: [] };
-    const { id, name, secret } = entry as Record<string, unknown>;
+      Object.keys(entry).some(key => !["id", "name", "secret", "ipv6_nodes", "metadata"].includes(key))) return { status: "invalid", nodes: [] };
+    const { id, name, secret, ipv6_nodes, metadata } = entry as Record<string, unknown>;
     if (typeof id !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(id) || /^\d+$/.test(id) ||
       typeof name !== "string" || name.length > 100 || !name.trim() || name !== name.trim() || /[\u0000-\u001f\u007f]/.test(name) ||
       typeof secret !== "string" || !secret.trim() || secret !== secret.trim() || secret.length > 512 ||
+      (ipv6_nodes !== undefined && typeof ipv6_nodes !== "boolean") ||
       ids.has(id) || secrets.has(secret)) return { status: "invalid", nodes: [] };
-    ids.add(id); secrets.add(secret); nodes.push({ id, name, secret });
+    let publicMetadata: CfsmMetadata | undefined;
+    if (metadata !== undefined) {
+      if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) return { status: "invalid", nodes: [] };
+      const m = metadata as Record<string, unknown>;
+      if (Object.keys(m).some(key => !["region_country", "region_city", "renewal_price_cny", "renewal_cycle", "cfsm_traffic_reset_day", "cfsm_traffic_reset_time", "cfsm_traffic_allowance", "cfsm_renewal_day", "cfsm_next_renewal_at", "cfsm_expiry_rule", "cfsm_traffic_mode"].includes(key)) ||
+        (m.region_country !== undefined && (typeof m.region_country !== "string" || !/^[A-Z]{2}$/.test(m.region_country))) ||
+        (m.region_city !== undefined && (typeof m.region_city !== "string" || !m.region_city.trim() || m.region_city !== m.region_city.trim() || m.region_city.length > 100 || /[\u0000-\u001f\u007f]/.test(m.region_city))) ||
+        (m.renewal_price_cny !== undefined && (typeof m.renewal_price_cny !== "number" || !Number.isFinite(m.renewal_price_cny) || m.renewal_price_cny < 0 || m.renewal_price_cny > 1_000_000_000)) ||
+        (m.renewal_cycle !== undefined && (typeof m.renewal_cycle !== "string" || !["month", "quarter", "half_year", "year", "two_year", "three_year", "permanent"].includes(m.renewal_cycle))) ||
+        (m.cfsm_traffic_reset_day !== undefined && (!Number.isInteger(m.cfsm_traffic_reset_day) || (m.cfsm_traffic_reset_day as number) < 1 || (m.cfsm_traffic_reset_day as number) > 31)) ||
+        (m.cfsm_traffic_reset_time !== undefined && (m.cfsm_traffic_reset_day === undefined || typeof m.cfsm_traffic_reset_time !== "string" || !/^(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d$/.test(m.cfsm_traffic_reset_time))) ||
+        (m.cfsm_traffic_allowance !== undefined && (typeof m.cfsm_traffic_allowance !== "string" || !/^[1-9]\d{0,8}(?:\.\d{1,3})? ?(?:G|GB|GiB|T|TB|TiB)$/.test(m.cfsm_traffic_allowance))) ||
+        (m.cfsm_renewal_day !== undefined && (!Number.isInteger(m.cfsm_renewal_day) || (m.cfsm_renewal_day as number) < 1 || (m.cfsm_renewal_day as number) > 31)) ||
+        (m.cfsm_next_renewal_at !== undefined && !validRenewalTime(m.cfsm_next_renewal_at)) ||
+        (m.cfsm_expiry_rule !== undefined && m.cfsm_expiry_rule !== "day_after_30_1000_hkt") ||
+        (m.cfsm_traffic_mode !== undefined && m.cfsm_traffic_mode !== "both")) return { status: "invalid", nodes: [] };
+      publicMetadata = m as CfsmMetadata;
+    }
+    ids.add(id); secrets.add(secret); nodes.push({ id, name, secret, ipv6_nodes: ipv6_nodes === true, metadata: publicMetadata });
   }
   return { status: "enabled", nodes };
 }
@@ -64,13 +105,22 @@ export async function cfsmReport(request: Request, env: CfsmEnv): Promise<Respon
     body = JSON.parse(new TextDecoder().decode(bytes));
   } catch { return response({}, 400); }
   if (!body || typeof body.id !== "string" || typeof body.secret !== "string") return response({}, 401);
-  const secret = config.nodes.find(node => node.id === body.id)?.secret;
-  if (!secret || !await equalSecret(body.secret, secret)) return response({}, 401);
+  const node = config.nodes.find(node => node.id === body.id);
+  if (!node || !await equalSecret(body.secret, node.secret)) return response({}, 401);
   if (!body.metrics || typeof body.metrics !== "object" || Array.isArray(body.metrics)) return response({}, 400);
   const metrics = body.metrics as Metrics;
   // Restrict storage to telemetry fields. Never persist the secret, IPs, or arbitrary input.
   const allowed = ["cpu", "ram_total", "ram_used", "swap_total", "swap_used", "disk_total", "disk_used", "load_avg", "boot_time", "net_rx", "net_tx", "net_rx_monthly", "net_tx_monthly", "net_in_speed", "net_out_speed", "os", "arch", "kernel_version", "cpu_info", "cpu_cores", "gpu_info", "processes", "tcp_conn", "udp_conn", "disk", "ping_ct", "ping_cu", "ping_cm", "loss_ct", "loss_cu", "loss_cm"];
   const stored: Metrics = {}; for (const key of allowed) if (key in metrics) stored[key] = metrics[key];
+  if (node.ipv6_nodes) {
+    // Persist the operator-declared mapping with each sample, not retroactively.
+    stored.ipv6_nodes = true;
+    for (const key of ["ping_node_1", "ping_node_2", "ping_node_3", "loss_node_1", "loss_node_2", "loss_node_3"]) {
+      const raw = metrics[key];
+      const value = typeof raw === "string" && !/^\d+(?:\.\d+)?$/.test(raw) ? undefined : number(raw);
+      if (value !== undefined && (!key.startsWith("loss_") || value <= 100)) stored[key] = value;
+    }
+  }
   const now = Date.now();
   await env.CLIENT_LATENCY_DB.prepare("INSERT INTO cfsm_samples (node_id, minute, received_ms, metrics) VALUES (?, ?, ?, ?) ON CONFLICT(node_id, minute) DO UPDATE SET received_ms=excluded.received_ms, metrics=excluded.metrics")
     .bind(body.id, Math.floor(now / 60000), now, JSON.stringify(stored)).run();
@@ -79,10 +129,16 @@ export async function cfsmReport(request: Request, env: CfsmEnv): Promise<Respon
 export function cfsmEnabled(env: CfsmEnv) { return !!env.CLIENT_LATENCY_DB && configFor(env).status === "enabled"; }
 function asServer(id: string, name: string, received: number, m: Metrics) {
   const mb = (key: string) => { const n = number(m[key]); return n === undefined ? undefined : n * 1024 * 1024; };
-  const ping = (["ct", "cu", "cm"] as const).map((key, i) => {
+  const ping: { key: string; label: string; isp: string; current_ms: number; loss_pct: number; buckets: never[] }[] = (["ct", "cu", "cm"] as const).map((key, i) => {
     const rtt = number(m[`ping_${key}`]); const loss = number(m[`loss_${key}`]);
     return { key, label: ["电信", "联通", "移动"][i], isp: ["telecom", "unicom", "mobile"][i], current_ms: rtt ?? -1, loss_pct: loss !== undefined && loss <= 100 ? loss : -1, buckets: [] };
   });
+  if (m.ipv6_nodes === true) {
+    for (const [i, isp] of ["telecom", "unicom", "mobile"].entries()) {
+      const rtt = number(m[`ping_node_${i + 1}`]), loss = number(m[`loss_node_${i + 1}`]);
+      ping.push({ key: `node_${i + 1}_v6`, label: ["电信 IPv6", "联通 IPv6", "移动 IPv6"][i], isp, current_ms: rtt ?? -1, loss_pct: loss !== undefined && loss <= 100 ? loss : -1, buckets: [] });
+    }
+  }
   const boot = number(m.boot_time);
   return { cfsm_id: id, name, online: Date.now() - received <= 180000, last_seen: new Date(received).toISOString(), cpu_pct: number(m.cpu), mem_used: mb("ram_used"), mem_total: mb("ram_total"), disk_used: mb("disk_used"), disk_total: mb("disk_total"), swap_used: mb("swap_used"), swap_total: mb("swap_total"), process_count: number(m.processes), disk_io: m.disk, gpu_info: m.gpu_info, monthly_rx: number(m.net_rx_monthly), monthly_tx: number(m.net_tx_monthly), upload_speed: number(m.net_out_speed), download_speed: number(m.net_in_speed), cumulative_up: number(m.net_tx), cumulative_down: number(m.net_rx), loadavg: text(m.load_avg), uptime: boot === undefined ? undefined : Math.max(0, Math.floor((received - boot) / 1000)), os: text(m.os), arch: text(m.arch), kernel: text(m.kernel_version), cpu_model: text(m.cpu_info), cpu_cores: number(m.cpu_cores), tcp_connections: number(m.tcp_conn), udp_connections: number(m.udp_conn), ping };
 }
@@ -95,9 +151,9 @@ export async function cfsmNodes(env: CfsmEnv): Promise<Response> {
   const sql = "SELECT s.node_id, s.minute, s.received_ms, s.metrics FROM json_each(?) AS wanted JOIN cfsm_samples AS s ON s.node_id = wanted.value AND s.minute = (SELECT MAX(minute) FROM cfsm_samples WHERE node_id = wanted.value)";
   const result = await env.CLIENT_LATENCY_DB.prepare(sql).bind(JSON.stringify(config.nodes.map(node => node.id))).all<Row>();
   const byId = new Map(result.results.map(row => [row.node_id, row]));
-  return response({ servers: config.nodes.map(({ id, name }) => {
+  return response({ servers: config.nodes.map(({ id, name, metadata }) => {
     const row = byId.get(id);
-    return row ? asServer(id, name, row.received_ms, JSON.parse(row.metrics)) : { cfsm_id: id, name, online: false };
+    return { ...(row ? asServer(id, name, row.received_ms, JSON.parse(row.metrics)) : { cfsm_id: id, name, online: false }), ...metadata };
   }) });
 }
 export async function cfsmHistory(request: Request, env: CfsmEnv): Promise<Response> {
@@ -105,7 +161,8 @@ export async function cfsmHistory(request: Request, env: CfsmEnv): Promise<Respo
   if (config.status === "disabled") return response({}, 404);
   if (config.status === "invalid" || !env.CLIENT_LATENCY_DB) return response({}, 503);
   const url = new URL(request.url); const id = url.searchParams.get("id") || "";
-  if (!config.nodes.some(node => node.id === id)) return response({}, 404);
+  const node = config.nodes.find(node => node.id === id);
+  if (!node) return response({}, 404);
   const range = url.searchParams.get("range") || "1h";
   const durations: Record<string, number> = { "1h": 60, "6h": 360, "12h": 720, "24h": 1440, "7d": 10080, "30d": 43200 };
   const duration = durations[range]; if (!duration) return response({}, 400);
@@ -115,7 +172,12 @@ export async function cfsmHistory(request: Request, env: CfsmEnv): Promise<Respo
   if (!Number.isSafeInteger(minute) || minute > currentMinute || minute < currentMinute - 43200) return response({}, 400);
   const step = range === "30d" ? 60 : range === "7d" ? 10 : 1;
   // Select the most recent actual observation in each bucket; absent buckets remain absent.
-  const result = await env.CLIENT_LATENCY_DB!.prepare("SELECT s.node_id, s.minute, s.received_ms, s.metrics FROM cfsm_samples s JOIN (SELECT MAX(minute) AS minute FROM cfsm_samples WHERE node_id = ? AND minute > ? AND minute <= ? GROUP BY CAST(minute / ? AS INTEGER)) b ON s.node_id = ? AND s.minute = b.minute ORDER BY s.minute").bind(id, minute - duration, minute, step, id).all<Row>();
+  // The primary key guarantees one sample per node and minute, so minute-sized
+  // buckets need neither grouping nor a second lookup for each sample.
+  const db = env.CLIENT_LATENCY_DB!;
+  const result = step === 1
+    ? await db.prepare("SELECT node_id, minute, received_ms, metrics FROM cfsm_samples WHERE node_id = ? AND minute > ? AND minute <= ? ORDER BY minute").bind(id, minute - duration, minute).all<Row>()
+    : await db.prepare("SELECT s.node_id, s.minute, s.received_ms, s.metrics FROM (SELECT MAX(minute) AS minute FROM cfsm_samples WHERE node_id = ? AND minute > ? AND minute <= ? GROUP BY CAST(minute / ? AS INTEGER)) b CROSS JOIN cfsm_samples s WHERE s.node_id = ? AND s.minute = b.minute ORDER BY s.minute").bind(id, minute - duration, minute, step, id).all<Row>();
   const samples = result.results.map(row => ({ minute: row.minute, server: asServer(id, id, row.received_ms, JSON.parse(row.metrics)) }));
-  return response({ samples, generated_at: minute * 60, bucket_sec: step * 60 });
+  return response({ samples, generated_at: minute * 60, bucket_sec: step * 60, ipv6_nodes: node.ipv6_nodes === true });
 }

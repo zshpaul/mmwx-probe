@@ -4,7 +4,7 @@ import type { SystemResponse } from "./emerald-model";
 import type { PingResponse } from "./emerald-ping";
 
 type Sample = { minute: number; server: ProbeServer };
-type History = { generated_at: number; bucket_sec: number; samples: Sample[] };
+type History = { generated_at: number; bucket_sec: number; samples: Sample[]; ipv6_nodes?: boolean };
 export async function cfsmHistory(id: string, range: string, signal: AbortSignal): Promise<History> {
   return requestJson(`/api/cfsm/history?id=${encodeURIComponent(id)}&range=${encodeURIComponent(range)}`, { signal, cache: "no-store" });
 }
@@ -25,13 +25,22 @@ export async function cfsmPingHistory(id: string, range: string, signal: AbortSi
   const count = Math.ceil(seconds[range] / data.bucket_sec);
   const end = Math.floor(data.generated_at / data.bucket_sec);
   const slots = new Map(data.samples.map(sample => [Math.floor(sample.minute * 60 / data.bucket_sec), sample.server]));
-  const all_series = ["ct", "cu", "cm"].map((key, index) => {
+  const targets = [
+    { key: "ct", label: "电信 IPv4", isp: "telecom" },
+    { key: "cu", label: "联通 IPv4", isp: "unicom" },
+    { key: "cm", label: "移动 IPv4", isp: "mobile" },
+    { key: "node_1_v6", label: "电信 IPv6", isp: "telecom" },
+    { key: "node_2_v6", label: "联通 IPv6", isp: "unicom" },
+    { key: "node_3_v6", label: "移动 IPv6", isp: "mobile" },
+  ];
+  const hasIPv6 = data.ipv6_nodes === true || data.samples.some(sample => sample.server.ping?.some(point => point.key === "node_1_v6" || point.key === "node_2_v6" || point.key === "node_3_v6"));
+  const all_series = targets.slice(0, hasIPv6 ? 6 : 3).map(({ key, label, isp }) => {
     const buckets = Array.from({length: count}, (_, i) => {
-      const point = slots.get(end - count + 1 + i)?.ping?.[index];
+      const point = slots.get(end - count + 1 + i)?.ping?.find(item => item.key === key);
       return {ms: point?.current_ms ?? -1, loss: point?.loss_pct ?? -1};
     });
-    const latest = data.samples.at(-1)?.server.ping?.[index];
-    return {key, label:["电信","联通","移动"][index], isp:["telecom","unicom","mobile"][index], current_ms:latest?.current_ms ?? -1, loss_pct:latest?.loss_pct ?? -1, buckets};
+    const latest = data.samples.at(-1)?.server.ping?.find(item => item.key === key);
+    return {key, label, isp, current_ms:latest?.current_ms ?? -1, loss_pct:latest?.loss_pct ?? -1, buckets};
   });
   return { success:true, generated_at:data.generated_at, bucket_sec:data.bucket_sec, all_series };
 }

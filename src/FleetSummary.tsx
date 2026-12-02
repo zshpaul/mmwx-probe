@@ -160,7 +160,7 @@ export function FleetSummary({ servers, formatBytes, now = Date.now(), visitorCo
     <dialog ref={financeDialog} className="finance-dialog" aria-label="节点价值" onClick={event => { if (event.target === event.currentTarget) financeDialog.current?.close(); }}>
       <div className="dialog-heading"><h2>节点价值</h2><button className="icon-button" aria-label="关闭节点价值" onClick={() => financeDialog.current?.close()}><X size={18} /></button></div>
       {finance.length ? finance.map(group => <div className="finance-group" key={group.currency}><h3>{group.currency}</h3><dl><div><dt>总价值</dt><dd>{group.priced ? group.total.toFixed(2) : "—"}</dd></div><div><dt>月均支出</dt><dd>{group.periodic ? group.monthly.toFixed(2) : "—"}</dd></div><div><dt>剩余价值</dt><dd>{group.estimated ? group.remaining.toFixed(2) : "—"}</dd></div></dl><p>{group.priced} 项有价格；{group.periodic} 项可折算月均；{group.estimated} 项可估算剩余价值。</p></div>) : <p>尚无完整价格数据</p>}
-      <p className="telemetry-note">包括已配置客户端资产。各币种分别汇总，不换汇。月均按 30 天折算；剩余价值按计费周期和到期时间估算，仅有日期时按香港日历天数计算，非账单或可退款金额。</p>
+      <p className="telemetry-note">包括已配置客户端资产。各币种分别汇总，不换汇。月均按 30 天折算；剩余价值按计费周期和到期时间估算，部分到期时间按香港时间的登记规则推算，仅有日期时按香港日历天数计算，非账单或可退款金额。</p>
     </dialog>
   </section>;
 }

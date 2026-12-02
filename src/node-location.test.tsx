@@ -1,8 +1,9 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { financeSummary, locationName, nodeLocation, priceCards } from "./emerald-model";
+import { cfsmRenewalDays, financeSummary, locationName, nodeLocation, priceCards } from "./emerald-model";
 import { ServerCard } from "./App";
 import { ServerList } from "./ServerList";
 import { ServerDetails } from "./ServerDetails";
+import { fleetFinance } from "./FleetSummary";
 import type { ProbeServer } from "./types";
 
 function equal(actual: unknown, expected: unknown) {
@@ -47,6 +48,43 @@ equal(list.includes('class="node-city" title="圣何塞">圣何塞</span>'), tru
 equal(list.includes("1.64, 1.39, 1.20\n1.64 1.39 1.20 4/278 41234"), true);
 const empty = renderToStaticMarkup(<ServerCard server={{ online: true }} index={0} now={0} onPing={() => {}} />);
 equal(empty.includes('class="node-city"'), false);
+const cfsmMetadata: ProbeServer = { cfsm_id:"cfsm-1", name:"COGENT-US", online:true, region_country:"US", region_city:"Los Angeles", renewal_price_cny:2.99, renewal_cycle:"month", cfsm_traffic_reset_day:30, cfsm_traffic_reset_time:"00:05:00", cfsm_traffic_allowance:"100 G", cfsm_renewal_day:31, monthly_rx:100, monthly_tx:200 };
+const cfsmCard = renderToStaticMarkup(<ServerCard server={cfsmMetadata} index={0} now={0} onPing={() => {}} />);
+const cfsmDetails = renderToStaticMarkup(<ServerDetails server={cfsmMetadata} index={0} updatedAt={0} />);
+for (const markup of [cfsmCard, cfsmDetails]) {
+  equal(markup.includes("洛杉矶"), true);
+  equal(markup.includes("¥2.99"), true);
+  equal(markup.includes("剩余时间"), false);
+}
+equal(cfsmCard.includes("每月 30 日"), false);
+equal(cfsmDetails.includes("每月 30 日"), false);
+equal(cfsmCard.includes("— / 100 G"), true);
+equal(cfsmCard.includes("续费时间未知"), false);
+equal(cfsmCard.includes("0.0%"), false);
+const datedCard = renderToStaticMarkup(<ServerCard server={{ ...cfsmMetadata, cfsm_next_renewal_at:"2026-12-31T00:00:00+08:00" }} index={0} now={Date.parse("2026-12-01T16:00:00Z")} onPing={() => {}} />);
+equal(datedCard.includes("29 天"), true);
+const explicitOnly: ProbeServer = { ...cfsmMetadata, cfsm_renewal_day: undefined, cfsm_next_renewal_at: "2026-12-31T00:00:00+08:00" };
+const explicitNow = Date.parse("2026-12-01T16:00:00Z");
+const explicitCard = renderToStaticMarkup(<ServerCard server={explicitOnly} index={0} now={explicitNow} onPing={() => {}} />);
+equal(explicitCard.includes("29 \u5929"), true);
+const explicitFinance = fleetFinance([explicitOnly], [], explicitNow)[0];
+equal(explicitFinance.estimated, 1);
+equal(Math.round(explicitFinance.remaining * 100), 289);
+equal(priceCards(explicitOnly, explicitNow).find(card => card.label === "\u5269\u4f59\u4ef7\u503c")?.value, "\u00a52.89");
+const cfsmFinance = fleetFinance([cfsmMetadata], [], 0)[0];
+equal(cfsmFinance.monthly, 2.99);
+equal(cfsmFinance.total, 2.99);
+equal(cfsmFinance.priced, 1);
+equal(cfsmFinance.estimated, 0);
+const dayOnlyCard = renderToStaticMarkup(<ServerCard server={{ ...cfsmMetadata, cfsm_traffic_reset_time:undefined }} index={0} now={0} onPing={() => {}} />);
+equal(dayOnlyCard.includes("每月 30 日"), false);
+equal(dayOnlyCard.includes("00:05:00"), false);
+equal(cfsmRenewalDays(cfsmMetadata, Date.parse("2026-12-01T15:59:59Z")), 30);
+equal(cfsmRenewalDays(cfsmMetadata, Date.parse("2026-12-01T16:00:00Z")), 29);
+equal(cfsmRenewalDays(cfsmMetadata, Date.parse("2026-12-30T16:00:00Z")), 0);
+equal(cfsmRenewalDays(cfsmMetadata, Date.parse("2026-11-15T00:00:00Z")), undefined);
+equal(cfsmRenewalDays(cfsmMetadata, Date.parse("2027-02-01T00:00:00Z")), undefined);
+equal(cfsmRenewalDays({...cfsmMetadata,cfsm_next_renewal_at:"2026-12-31T00:00:00+08:00"},Date.parse("2026-11-29T16:00:00Z")), 31);
 for (const pricing of [{ renewal_price: 0, renewal_currency: "USD" }, { renewal_price: 0 }, { renewal_price_cny: 0 }]) {
   const free: ProbeServer = { online: true, ...pricing, renewal_cycle: "year", expires_at: "2026-11-20T00:00:00Z" };
   const cards = priceCards(free, Date.parse("2026-11-10T00:00:00Z"));

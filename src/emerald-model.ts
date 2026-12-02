@@ -31,6 +31,30 @@ export function uptime(value?: number) {
 export const cycleNames = { month: "月", quarter: "季度", half_year: "半年", year: "年", two_year: "两年", three_year: "三年", permanent: "永久" };
 const cycleDays = { month: 30, quarter: 90, half_year: 180, year: 365, two_year: 730, three_year: 1095, permanent: 0 };
 const symbols: Record<string, string> = { CNY: "¥", USD: "$", HKD: "HK$", EUR: "€", GBP: "£", JPY: "¥" };
+export function expiryTime(server: Partial<ProbeServer>, now: number): number | undefined {
+  if (server.expires_at) {
+    const explicit = Date.parse(server.expires_at);
+    return Number.isFinite(explicit) ? explicit : undefined;
+  }
+  if (server.cfsm_next_renewal_at) {
+    const explicit = Date.parse(server.cfsm_next_renewal_at);
+    return Number.isFinite(explicit) ? explicit : undefined;
+  }
+  if (server.cfsm_expiry_rule !== "day_after_30_1000_hkt" || !Number.isFinite(now)) return undefined;
+  const local = new Date(now + 8 * 3600_000);
+  const year = local.getUTCFullYear(), month = local.getUTCMonth();
+  const candidate = (offset: number) => {
+    const first = new Date(Date.UTC(year, month + offset, 1));
+    const y = first.getUTCFullYear(), m = first.getUTCMonth();
+    if (new Date(Date.UTC(y, m + 1, 0)).getUTCDate() < 30) return undefined;
+    return Date.UTC(y, m, 31, 2); // 30th + one day at 10:00 Hong Kong
+  };
+  const prior = candidate(-1);
+  if (prior !== undefined && now < prior) return prior;
+  const current = candidate(0);
+  if (current === undefined) return undefined;
+  return now < current ? current : candidate(1);
+}
 export function financeSummary(servers: (Partial<ProbeServer> & { expiry_date?: string })[], now: number, calendarDates = false) {
   const totals = new Map<string, { currency: string; total: number; monthly: number; remaining: number; priced: number; periodic: number; estimated: number }>();
   for (const server of servers) {
@@ -41,7 +65,7 @@ export function financeSummary(servers: (Partial<ProbeServer> & { expiry_date?: 
     group.total += price;
     group.priced++;
     const days = server.renewal_cycle ? cycleDays[server.renewal_cycle] : undefined;
-    const expiry = Date.parse(server.expires_at || "");
+    const expiry = expiryTime(server, now) ?? NaN;
     const remainingDays = calendarDates && server.expiry_date !== undefined
       ? clientGroupCalendarDays(server.expiry_date, now)
       : Number.isFinite(expiry) && Number.isFinite(now) ? (expiry - now) / 86400000 : undefined;
@@ -61,6 +85,19 @@ export function financeSummary(servers: (Partial<ProbeServer> & { expiry_date?: 
   return [...totals.values()];
 }
 export type PriceCard = { label: string; value: string; unit?: string; title?: string; tone?: string };
+export function cfsmRenewalDays(server: Partial<ProbeServer>, now: number): number | undefined {
+  if (server.cfsm_renewal_day === undefined || !Number.isFinite(now)) return undefined;
+  if (server.cfsm_next_renewal_at) {
+    const at = Date.parse(server.cfsm_next_renewal_at);
+    return Number.isFinite(at) && at >= now ? Math.ceil((at - now) / 86400_000) : undefined;
+  }
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Hong_Kong", year: "numeric", month: "numeric", day: "numeric" }).formatToParts(now);
+  const part = (name: string) => Number(parts.find(item => item.type === name)?.value);
+  const year = part("year"), month = part("month"), day = part("day"), target = server.cfsm_renewal_day;
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  if (target > lastDay || target < day) return undefined;
+  return target - day;
+}
 export function priceCards(server: Partial<ProbeServer>, now: number): PriceCard[] {
   const currency = isNumber(server.renewal_price_cny) ? "CNY" : server.renewal_currency;
   const price = isNumber(server.renewal_price_cny) ? server.renewal_price_cny : server.renewal_price;
@@ -68,15 +105,15 @@ export function priceCards(server: Partial<ProbeServer>, now: number): PriceCard
   const free = price === 0 || (server.renewal_cycle === "permanent" && server.renewal_price == null && server.renewal_price_cny == null);
   const money = (amount: number) => `${symbols[currency!] || ""}${amount.toFixed(2)}`;
   const days = server.renewal_cycle ? cycleDays[server.renewal_cycle] : undefined;
-  const expiration = server.expires_at ? Date.parse(server.expires_at) : NaN;
+  const expiration = expiryTime(server, now) ?? NaN;
   const remaining = Number.isFinite(expiration) ? (expiration - now) / 86400000 : undefined;
   const cards: PriceCard[] = [];
   if (free) cards.push({ label: "节点价格", value: "免费" });
   else if (hasPrice) cards.push({ label: "节点价格", value: money(price), unit: `${currency}${server.renewal_cycle ? ` / ${cycleNames[server.renewal_cycle]}` : ""}` });
   if (hasPrice && !free && days) cards.push({ label: "月均支出", value: money(price / days * 30), unit: `${currency} / 月`, title: `按 ${days} 天计费周期折算 30 天月均支出，非实际账单` });
-  if (remaining !== undefined) cards.push({ label: "剩余时间", value: remaining <= 0 ? "已到期" : `${Math.ceil(remaining)}`, unit: remaining > 0 ? "天" : undefined, tone: remaining > 7 ? "positive" : "warning", title: `到期时间：${new Date(expiration).toLocaleString("zh-CN", { hour12: false })}` });
+  if (remaining !== undefined) cards.push({ label: "剩余时间", value: remaining <= 0 ? "已到期" : `${Math.ceil(remaining)}`, unit: remaining > 0 ? "天" : undefined, tone: remaining > 7 ? "positive" : "warning", title: `到期时间（香港时间${server.cfsm_expiry_rule && !server.expires_at && !server.cfsm_next_renewal_at ? "，规则推算" : ""}）：${new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Hong_Kong", dateStyle: "medium", timeStyle: "medium", hour12: false }).format(expiration)}` });
   else if (server.renewal_cycle === "permanent") cards.push({ label: "剩余时间", value: "长期" });
-  if (hasPrice && !free && days && remaining !== undefined) cards.push({ label: "剩余价值", value: money(price * Math.max(0, remaining) / days), unit: currency, title: `按剩余天数 / ${days} 天周期估算，非可退款金额` });
+  if (hasPrice && !free && days && remaining !== undefined) cards.push({ label: "剩余价值", value: money(price * Math.max(0, remaining) / days), unit: currency, title: `按剩余天数 / ${days} 天周期估算${server.cfsm_expiry_rule && !server.expires_at && !server.cfsm_next_renewal_at ? "；到期时间按香港时间规则推算" : ""}，非可退款金额` });
   return cards;
 }
 

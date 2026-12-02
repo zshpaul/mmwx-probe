@@ -5,10 +5,10 @@ import { triISPRows } from "./tri-isp";
 import { cfsmDetailRanges, detailRanges, type DetailRange } from "./emerald-model";
 import { average, pingHistoryRows, pingSampleTooltip, pingSummary, pingTone, smoothPingRows, validLatency, validLoss } from "./emerald-ping";
 import { latestReturnRoute } from "./telemetry-display";
-import { usePingHistory } from "./use-ping-history";
+import { shouldPrefetchPingHistory, usePingHistory } from "./use-ping-history";
 
 const Trend = lazy(() => import("./Trend"));
-const colors = ["#FF6B6B", "#4ECDC4", "#A78BFA", "#60A5FA", "#FFB347"];
+const colors = ["#FF6B6B", "#4ECDC4", "#A78BFA", "#60A5FA", "#FFB347", "#F472B6"];
 type PingBar = { time?: number; latency?: number; loss?: number; tooltip?: string };
 export function PingSummaryLayout({ carrier, children, compact = false }: { carrier?: ReactNode; children?: ReactNode; compact?: boolean }) {
   return <div className={`emerald-ping${compact ? " compact" : ""}`}><div className="fact-row"><span>三网</span><i /><span className="carrier-values">{carrier}</span></div>{children}</div>;
@@ -40,14 +40,17 @@ export function PingRouteLabel({ server, isp }: { server: ProbeServer; isp?: str
 export function EmeraldPingSummary({ server, index = 0, tri, onOpen, compact = false }: {
   server: ProbeServer; index?: number; tri?: ProbePayload["tri_isp"]; onOpen: () => void; compact?: boolean;
 }) {
-  const rows = triISPRows(tri, server.ping || []);
-  const { data, loading, error } = usePingHistory(index, server, "1h", !compact);
+  const ping = server.cfsm_id ? (server.ping || []).filter(item => ["ct", "cu", "cm"].includes(item.key || "")) : server.ping || [];
+  const rows = triISPRows(server.cfsm_id ? undefined : tri, ping);
+  const { data, loading, error } = usePingHistory(index, server, "1h", shouldPrefetchPingHistory(server, compact));
   const stats = pingSummary(data?.all_series || [], data);
   return <PingSummaryLayout compact={compact} carrier={(rows.length ? rows : ["电信", "联通", "移动"].map(label => ({ label, series: undefined }))).slice(0, 3).map((row, index) => {
       const value = row.series && server.online && validLatency(row.series.current_ms) && validLoss(row.series.loss_pct) && row.series.loss_pct < 100 ? row.series.current_ms : undefined;
       return <span key={index} title={`${row.label}${row.series?.label && row.series.label !== row.label ? ` · ${row.series.label}` : ""}：${value === undefined ? "无响应或未上报" : `${Math.round(value)} ms`}`} className={`ping-text ${pingTone(value, "latency")}`}>{index > 0 && <b> · </b>}{value === undefined ? "—" : `${Math.round(value)}ms`}</span>;
     })}>
-    {!compact && <PingPanels name={server.name || "节点"} bars={stats.bars} latency={stats.latency} loss={stats.loss} onOpen={onOpen} loading={loading} error={error} probeFailureRate={!!server.cfsm_id} />}
+    {!compact && (server.cfsm_id
+      ? <button type="button" className="ping-history-link" onClick={event => { event.preventDefault(); event.stopPropagation(); onOpen(); }}>查看延迟历史</button>
+      : <PingPanels name={server.name || "节点"} bars={stats.bars} latency={stats.latency} loss={stats.loss} onOpen={onOpen} loading={loading} error={error} />)}
   </PingSummaryLayout>;
 }
 export function PingHistory({ server, index, showRoutes = false }: { server: ProbeServer; index: number; showRoutes?: boolean }) {

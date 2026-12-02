@@ -13,7 +13,7 @@ import { ServerDetails } from "./ServerDetails";
 import { ServerList } from "./ServerList";
 import { OsIcon, RegionFlag } from "./ServerSymbols";
 import { billableTraffic, trafficUsageLabel } from "./traffic-display";
-import { bytes, isNumber, locationName, nodeLocation, percent, priceCards, ratio, speed, uptime } from "./emerald-model";
+import { bytes, cfsmRenewalDays, isNumber, locationName, nodeLocation, percent, priceCards, ratio, speed, uptime } from "./emerald-model";
 import { loadAverage } from "./telemetry-display";
 import { ClientLatencyDialog, ClientLatencyList, ClientLatencySummary, clientPresence, useClientLatency, type ClientGroup, type ClientPresence } from "./ClientLatency";
 import { bwhUsGroupId, clientGroupDateRemaining, clientGroupPrice, dmitUsGroupId } from "./client-latency-prices";
@@ -27,7 +27,7 @@ export const configuredClientGroups: ReadonlyArray<{ id: string; alias: string; 
 
 export const designAttribution = "Emerald React adaptation for MMWX Probe; see /THIRD_PARTY_NOTICES.txt.";
 function Usage({ label, value, quantity, title, empty = false }: { label: string; value?: number; quantity?: string; title?: string; empty?: boolean }) {
-  return <div className="usage" title={title}><div><span>{label}</span>{!empty && <strong>{percent(value)}</strong>}</div><div className="track">{!empty && <i className={value !== undefined && value >= 90 ? "danger" : value !== undefined && value >= 60 ? "warning" : ""} style={{ width: `${Math.min(100, Math.max(0, value ?? 0))}%` }} />}</div>{empty ? <p className="resource-quantity" aria-hidden="true">&nbsp;</p> : quantity && <p className="resource-quantity">{quantity}</p>}</div>;
+  return <div className="usage" title={title}><div><span>{label}</span>{!empty && <strong>{percent(value)}</strong>}</div><div className="track">{!empty && value !== undefined && <i className={value >= 90 ? "danger" : value >= 60 ? "warning" : ""} style={{ width: `${Math.min(100, Math.max(0, value))}%` }} />}</div>{empty ? <p className="resource-quantity" aria-hidden="true">&nbsp;</p> : quantity && <p className="resource-quantity">{quantity}</p>}</div>;
 }
 export function ServerCard({ server, group, quota, rate, index, now, tri, onPing, clientState, hasClientRate = false, quotaMode = "both", showUnknownQuota = false }: { server?: ProbeServer; group?: ClientGroup; quota?: ClientQuota; rate?: ClientRate; index: number; now: number; tri?: ProbePayload["tri_isp"]; onPing: () => void; clientState?: ClientPresence; hasClientRate?: boolean; quotaMode?: QuotaMode; showUnknownQuota?: boolean }) {
   const traffic = server ? billableTraffic(server) : undefined;
@@ -36,9 +36,10 @@ export function ServerCard({ server, group, quota, rate, index, now, tri, onPing
   const prices = priceCards(server ?? groupPrice ?? {}, now);
   const groupExpiry = groupPrice?.expires_at ? Date.parse(groupPrice.expires_at) : NaN;
   const price = prices.find(card => card.label === "节点价格");
+  const renewalDays = server?.cfsm_id && !server.cfsm_expiry_rule ? cfsmRenewalDays(server, now) : undefined;
   const remaining = groupPrice?.expiry_date
     ? clientGroupDateRemaining(groupPrice.expiry_date, now)
-    : prices.find(card => card.label === "剩余时间");
+    : prices.find(card => card.label === "剩余时间") ?? (renewalDays !== undefined ? { value: String(renewalDays), unit: "天", tone: undefined, title: "按香港日历计算" } : undefined);
   const dmitPlaceholders = group?.id === dmitUsGroupId;
   const placeholders = group?.id === bwhUsGroupId || dmitPlaceholders;
   const rawClientTraffic = quotaUsage(quota, quotaMode);
@@ -55,7 +56,7 @@ export function ServerCard({ server, group, quota, rate, index, now, tri, onPing
       {(group || (server && isNumber(server.cpu_pct))) && <Usage label="CPU" empty={!!group && !placeholders} value={placeholders ? 0 : server?.cpu_pct} quantity={server ? loadAverage(server.loadavg) : undefined} title={placeholders ? "占位值，非实测" : server?.loadavg} />}
       {(group || (server && (isNumber(server.mem_used) || isNumber(server.mem_total)))) && <Usage label="内存" empty={!!group && !placeholders} value={placeholders ? 0 : server && ratio(server.mem_used, server.mem_total)} quantity={placeholders ? "0 B / 0 B" : server && `${bytes(server.mem_used)} / ${bytes(server.mem_total)}`} title={placeholders ? "占位值，非实测" : undefined} />}
       {(group || (server && (isNumber(server.disk_used) || isNumber(server.disk_total)))) && <Usage label="硬盘" empty={!!group && !placeholders} value={placeholders ? 0 : server && ratio(server.disk_used, server.disk_total)} quantity={placeholders ? "0 B / 0 B" : server && `${bytes(server.disk_used)} / ${bytes(server.disk_total)}`} title={placeholders ? "占位值，非实测" : undefined} />}
-      {(group || (server && isNumber(traffic))) && <Usage label="流量" empty={!!group && !quota && !showUnknownQuota && !dmitPlaceholders} value={group ? ratio(clientTraffic.used, clientTraffic.total) ?? (dmitPlaceholders ? 0 : undefined) : server && ratio(traffic, server.traffic_limit)} quantity={group ? clientTrafficText ?? (showUnknownQuota ? "未知" : undefined) : server && `${bytes(traffic)}${isNumber(server.traffic_limit) && server.traffic_limit > 0 ? ` / ${bytes(server.traffic_limit)}` : ""}`} title={group ? clientTrafficTitle : server && trafficUsageLabel(server)} />}
+      {(group || (server && (isNumber(traffic) || !!server.cfsm_traffic_allowance))) && <Usage label="流量" empty={!!group && !quota && !showUnknownQuota && !dmitPlaceholders} value={group ? ratio(clientTraffic.used, clientTraffic.total) ?? (dmitPlaceholders ? 0 : undefined) : server && ratio(traffic, server.traffic_limit)} quantity={group ? clientTrafficText ?? (showUnknownQuota ? "未知" : undefined) : server && `${bytes(traffic)}${server.cfsm_traffic_allowance ? ` / ${server.cfsm_traffic_allowance}` : isNumber(server.traffic_limit) && server.traffic_limit > 0 ? ` / ${bytes(server.traffic_limit)}` : ""}`} title={group ? clientTrafficTitle : server && trafficUsageLabel(server)} />}
     </div>
     <div className="card-facts">
       {offline && <div className="offline-overlay"><strong>离线</strong>{server?.last_seen && <span>{new Date(server.last_seen).toLocaleString("zh-CN", { hour12: false })}</span>}{group && <button className="offline-history" onClick={event => { event.stopPropagation(); onPing(); }}>查看历史</button>}</div>}

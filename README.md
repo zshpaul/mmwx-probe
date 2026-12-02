@@ -6,13 +6,37 @@
 
 ```json
 [
-  {"id":"cfsm-1","name":"Server 1","secret":"REPLACE_WITH_RANDOM_SECRET_1"},
+  {"id":"cfsm-1","name":"Server 1","secret":"REPLACE_WITH_RANDOM_SECRET_1","ipv6_nodes":true},
   {"id":"cfsm-2","name":"Server 2","secret":"REPLACE_WITH_RANDOM_SECRET_2"},
   {"id":"cfsm-3","name":"Server 3","secret":"REPLACE_WITH_RANDOM_SECRET_3"}
 ]
 ```
 
-仅在 Worker 的 secret 中登记真实密钥，勿提交仓库；各节点使用不同的强随机密钥。数组支持 1 至 100 项，但整份 secret 同时受 Cloudflare 单变量 5 KB 限制，可登记数量取决于 ID、名称和密钥的实际长度。顺序即首页 CFSM 卡片顺序，普通服务器在前、BWH/DMIT 客户端卡片在后。ID 必须为 1–64 位字母、数字、下划线或连字符，不能全为数字；名称为 1–100 字符，不能有首尾空白或控制字符；密钥为 1–512 字符且不能有首尾空白。条目仅允许 `id`、`name`、`secret`。重复 ID、重复密钥、格式错误或缺字段使整份配置失效，上报与历史不可用，节点列表返回 503；未设置、空字符串或 `[]` 禁用 CFSM。不会自动注册节点。名称、顺序和密钥可以修改，历史按 ID 保留；移出清单后不能上报或查询，保留期内重新登记同一 ID 可再次查询。不要将旧 ID 分配给另一台机器，否则历史会混在一起。
+仅在 Worker 的 secret 中登记真实密钥，勿提交仓库；各节点使用不同的强随机密钥。数组支持 1 至 100 项，但整份 secret 同时受 Cloudflare 单变量 5 KB 限制，可登记数量取决于 ID、名称和密钥的实际长度。顺序即首页 CFSM 卡片顺序，普通服务器在前、BWH/DMIT 客户端卡片在后。ID 必须为 1–64 位字母、数字、下划线或连字符，不能全为数字；名称为 1–100 字符，不能有首尾空白或控制字符；密钥为 1–512 字符且不能有首尾空白。条目只允许 `id`、`name`、`secret`、可选布尔值 `ipv6_nodes` 和可选对象 `metadata`。重复 ID、重复密钥、格式错误或缺字段使整份配置失效，上报与历史不可用，节点列表返回 503；未设置、空字符串或 `[]` 禁用 CFSM。不会自动注册节点。名称、顺序和密钥可以修改，历史按 ID 保留；移出清单后不能上报或查询，保留期内重新登记同一 ID 可再次查询。不要将旧 ID 分配给另一台机器，否则历史会混在一起。
+
+`metadata` 是公开展示用的登记信息，不包含密钥。例如下列片段添加到对应节点的现有登记对象中（不是完整的 `CFSM_NODES`，须保留该节点的 ID、名称和密钥及其他节点）：
+
+```json
+"metadata": {
+  "region_country": "US",
+  "region_city": "Los Angeles",
+  "renewal_price_cny": 2.99,
+  "renewal_cycle": "month",
+  "cfsm_traffic_reset_day": 30,
+  "cfsm_traffic_reset_time": "00:05:00",
+  "cfsm_traffic_allowance": "100 G",
+  "cfsm_traffic_mode": "both",
+  "cfsm_expiry_rule": "day_after_30_1000_hkt"
+}
+```
+
+字段均可省略；国家代码使用大写两位字母，城市为非空文字，价格为非负 CNY 数值，周期支持 `month`、`quarter`、`half_year`、`year`、`two_year`、`three_year`、`permanent`。重置日为 1–31 的整数，时刻为 `HH:mm:ss` 且须与重置日一起提供。重置日和时刻只显示登记值，不推算下次重置、时区、到期日或套餐额度，也不控制 Agent。价格可参与月均财务汇总；未提供到期日时不估算此节点的剩余价值。
+
+`cfsm_traffic_allowance` 按用户提供的单位原样展示（如 `100 G`），不换算为字节；`cfsm_traffic_mode: "both"` 登记上行加下行的套餐规则。当前没有可信的套餐用量或周期基线时显示缺项，不用 Agent 网卡月度计数替代账单用量。流量重置登记为每月 30 日 00:05:00，与到期规则独立；香港时间仅为站点计算约定，二月及服务商实际时区尚待确认。
+
+`cfsm_expiry_rule: "day_after_30_1000_hkt"` 按香港时间推算每月 30 日次日 10:00 到期：31 天的月份为当月 31 日，30 天的月份为次月 1 日；二月没有 30 日，不能推算。到期瞬间转到下一有效周期；若下一周期为二月则保持未知，不跳过二月。已明确知道具体到期时间时可填带时区的 `cfsm_next_renewal_at`，例如 `"2027-02-28T10:00:00+08:00"`（仅格式示例），覆盖推算并在过期后显示已到期，须按真实日期更新。规则推算的到期时间会用于普通卡剩余时间和财务剩余价值估算；财务按原有 30 天周期折算，非账单或退款额。`cfsm_renewal_day` 为没有上述到期规则时的独立可选日历显示。
+
+Agent v1.1.4 默认 `RESET_DAY=1`；如需其本地月度计数按 30 日切换，后续可在 Agent 端显式配置 `-reset_day=30`（或 `RESET_DAY=30`），本仓库不代为更改。其规则为 Agent 本机时区的 00:00，短月没有指定日则顺延到次月 1 日 00:00；跨周期后的下一次采样应用切换，计数包含这次采样的增量。该规则无法表达登记的 00:05:00，也不能证明服务商的时区或二月规则一致；Agent 上报的月度网卡计数不是套餐账单。
 
 后续在每台服务器分别使用对应的固定 ID 和密钥；例如已取得官方 v1.1.4 `cf-probe` 二进制后的安装参数如下（仅示例，本仓库不执行安装）：
 
@@ -20,10 +44,16 @@
 cf-probe install -id=cfsm-1 -secret="$CFSM_AGENT_SECRET" \
   -url=https://probe.example.com/api/cfsm/report -connection_mode=http \
   -interval=60 -collect_interval=0 -ping_mode=tcp \
-  -ct=CT_HOST:PORT -cu=CU_HOST:PORT -cm=CM_HOST:PORT -auto_update=0
+  -ct=bj-ct-v4.ip.zstaticcdn.com:80 -cu=bj-cu-v4.ip.zstaticcdn.com:80 \
+  -cm=bj-cm-v4.ip.zstaticcdn.com:80 -node_1=bj-ct-v6.ip.zstaticcdn.com:80 \
+  -node_2=bj-cu-v6.ip.zstaticcdn.com:80 -node_3=bj-cm-v6.ip.zstaticcdn.com:80 -auto_update=0
 ```
 
 `CFSM_AGENT_SECRET` 应在该服务器通过安全方式提供，且必须与清单中该 ID 的密钥一致；命令参数可能对服务器上有权限查看进程的人可见。不同机器替换 ID、密钥和测点；不要省略 ID，因为本接收端不支持自动注册。配置文件对应 `SERVER_ID`、`SECRET`、`WORKER_URL`、`CONNECTION_MODE=http`、`REPORT_INTERVAL=60`、`COLLECT_INTERVAL=0`、`CT_NODE`、`CU_NODE`、`CM_NODE` 和 `PING_MODE=tcp` 或 `icmp`。TCP 未指定端口时默认为 80；ICMP 所需权限取决于服务器环境。测点和协议由用户确定，只有与旧探针一致时才能按同一口径比较。HTTP 模式仍须使用 HTTPS URL。
+
+仅在该 Agent 的 `NODE_1`、`NODE_2`、`NODE_3` 已分别配置为北京电信、联通、移动 IPv6 目标时，才为该节点显式登记 `"ipv6_nodes":true`；缺省或 `false` 时忽略这些自定义槽位，其他节点不会被自动映射。该声明不会验证 Agent 实际目标；变更目标前应先停用映射，避免错误标记。每条新样本记录当时的映射，旧样本不会补零或事后改标。首页只显示 IPv4 快照，详情和手动历史区分六条系列；无 IPv6 记录的历史保持缺测。六个字段与已有指标共用每分钟同一 JSON 行，无数据库迁移或额外历史请求。
+
+IPv6 测试需要服务器有可用 IPv6 出站和目标的 IPv6 DNS 解析。v1.1.4 的 TCP 实现选取 DNS 返回的第一个地址，并不强制 IPv6；应确认这些 `v6` 域名实际只返回预期 IPv6 地址，否则不能保证 IPv6 路径。IP 字面量带端口时使用 `[IPv6]:80`。未配置、解析失败或出站不可达时不能视为成功或测得零；失败率是 Agent 的滚动探测失败率，不等同 ICMP 丢包率。上述旧探针的协议和方向仍未确认，不能据此声称两者完全同口径。
 
 上报 JSON 的 `id` 和 `secret` 必须同时匹配；服务端保存允许的指标，不保存凭据及 IP。每台每分钟保留最后一条上报；超过 180 秒未上报视为离线。未配置测点、未收到上报和探测失败分别保留为缺测或失败。Agent 约每 20 秒探测，RTT 是最近两分钟成功样本的中位数，失败率按最近六次探测计算，并非独立样本，也不一定等于 ICMP 丢包率。月度流量是 Agent 计数，非套餐账单；价格、到期日、回程、解锁和地理位置没有自动数据源。
 
