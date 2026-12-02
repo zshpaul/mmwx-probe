@@ -48,9 +48,7 @@ export function EmeraldPingSummary({ server, index = 0, tri, onOpen, compact = f
       const value = row.series && server.online && validLatency(row.series.current_ms) && validLoss(row.series.loss_pct) && row.series.loss_pct < 100 ? row.series.current_ms : undefined;
       return <span key={index} title={`${row.label}${row.series?.label && row.series.label !== row.label ? ` · ${row.series.label}` : ""}：${value === undefined ? "无响应或未上报" : `${Math.round(value)} ms`}`} className={`ping-text ${pingTone(value, "latency")}`}>{index > 0 && <b> · </b>}{value === undefined ? "—" : `${Math.round(value)}ms`}</span>;
     })}>
-    {!compact && (server.cfsm_id
-      ? <button type="button" className="ping-history-link" onClick={event => { event.preventDefault(); event.stopPropagation(); onOpen(); }}>查看延迟历史</button>
-      : <PingPanels name={server.name || "节点"} bars={stats.bars} latency={stats.latency} loss={stats.loss} onOpen={onOpen} loading={loading} error={error} />)}
+    {!compact && <PingPanels name={server.name || "节点"} bars={stats.bars} latency={stats.latency} loss={stats.loss} onOpen={onOpen} loading={server.cfsm_id ? false : loading} error={error} probeFailureRate={!!server.cfsm_id} />}
   </PingSummaryLayout>;
 }
 export function PingHistory({ server, index, showRoutes = false }: { server: ProbeServer; index: number; showRoutes?: boolean }) {

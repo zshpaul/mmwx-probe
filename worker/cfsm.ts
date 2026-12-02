@@ -15,6 +15,7 @@ type CfsmMetadata = {
   cfsm_next_renewal_at?: string;
   cfsm_expiry_rule?: "day_after_30_1000_hkt";
   cfsm_traffic_mode?: "both";
+  cfsm_traffic_snapshot?: { used: number; total: number; unit: "GB"; reported_at: string; valid_until: string };
 };
 type CfsmNode = { id: string; name: string; secret: string; ipv6_nodes?: boolean; metadata?: CfsmMetadata };
 type CfsmConfig = { status: "disabled" | "invalid"; nodes: [] } | { status: "enabled"; nodes: CfsmNode[] };
@@ -50,7 +51,7 @@ function configFor(env: CfsmEnv): CfsmConfig {
     if (metadata !== undefined) {
       if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) return { status: "invalid", nodes: [] };
       const m = metadata as Record<string, unknown>;
-      if (Object.keys(m).some(key => !["region_country", "region_city", "renewal_price_cny", "renewal_cycle", "cfsm_traffic_reset_day", "cfsm_traffic_reset_time", "cfsm_traffic_allowance", "cfsm_renewal_day", "cfsm_next_renewal_at", "cfsm_expiry_rule", "cfsm_traffic_mode"].includes(key)) ||
+      if (Object.keys(m).some(key => !["region_country", "region_city", "renewal_price_cny", "renewal_cycle", "cfsm_traffic_reset_day", "cfsm_traffic_reset_time", "cfsm_traffic_allowance", "cfsm_renewal_day", "cfsm_next_renewal_at", "cfsm_expiry_rule", "cfsm_traffic_mode", "cfsm_traffic_snapshot"].includes(key)) ||
         (m.region_country !== undefined && (typeof m.region_country !== "string" || !/^[A-Z]{2}$/.test(m.region_country))) ||
         (m.region_city !== undefined && (typeof m.region_city !== "string" || !m.region_city.trim() || m.region_city !== m.region_city.trim() || m.region_city.length > 100 || /[\u0000-\u001f\u007f]/.test(m.region_city))) ||
         (m.renewal_price_cny !== undefined && (typeof m.renewal_price_cny !== "number" || !Number.isFinite(m.renewal_price_cny) || m.renewal_price_cny < 0 || m.renewal_price_cny > 1_000_000_000)) ||
@@ -62,6 +63,16 @@ function configFor(env: CfsmEnv): CfsmConfig {
         (m.cfsm_next_renewal_at !== undefined && !validRenewalTime(m.cfsm_next_renewal_at)) ||
         (m.cfsm_expiry_rule !== undefined && m.cfsm_expiry_rule !== "day_after_30_1000_hkt") ||
         (m.cfsm_traffic_mode !== undefined && m.cfsm_traffic_mode !== "both")) return { status: "invalid", nodes: [] };
+      if (m.cfsm_traffic_snapshot !== undefined) {
+        const v = m.cfsm_traffic_snapshot;
+        if (!v || typeof v !== "object" || Array.isArray(v)) return { status: "invalid", nodes: [] };
+        const t = v as Record<string, unknown>;
+        if (Object.keys(t).some(key => !["used", "total", "unit", "reported_at", "valid_until"].includes(key)) ||
+          typeof t.used !== "number" || !Number.isFinite(t.used) || t.used < 0 ||
+          typeof t.total !== "number" || !Number.isFinite(t.total) || t.total <= 0 ||
+          t.unit !== "GB" || !validRenewalTime(t.reported_at) || !validRenewalTime(t.valid_until) ||
+          Date.parse(t.valid_until) <= Date.parse(t.reported_at)) return { status: "invalid", nodes: [] };
+      }
       publicMetadata = m as CfsmMetadata;
     }
     ids.add(id); secrets.add(secret); nodes.push({ id, name, secret, ipv6_nodes: ipv6_nodes === true, metadata: publicMetadata });
