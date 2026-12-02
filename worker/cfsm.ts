@@ -135,8 +135,22 @@ export async function cfsmReport(request: Request, env: CfsmEnv): Promise<Respon
     }
   }
   const now = Date.now();
-  await env.CLIENT_LATENCY_DB.prepare("INSERT INTO cfsm_samples (node_id, minute, received_ms, metrics) VALUES (?, ?, ?, ?) ON CONFLICT(node_id, minute) DO UPDATE SET received_ms=excluded.received_ms, metrics=excluded.metrics")
-    .bind(body.id, Math.floor(now / 60000), now, JSON.stringify(stored)).run();
+  const minute = Math.floor(now / 60000);
+  const history = await env.CLIENT_LATENCY_DB.prepare("SELECT minute, received_ms, metrics FROM cfsm_samples WHERE node_id = ? AND minute >= ? AND minute < ? ORDER BY minute")
+    .bind(body.id, minute - 59, minute).all<Row>();
+  const keys = ["ct", "cu", "cm", "node_1", "node_2", "node_3"];
+  const samples = new Map(history.results.map(row => [row.minute, JSON.parse(row.metrics) as Metrics]));
+  samples.set(minute, stored);
+  const summary = keys.map((key, i) => Array.from({ length: 60 }, (_, index) => {
+    const sample = samples.get(minute - 59 + index);
+    if (!sample || (i >= 3 && sample.ipv6_nodes !== true)) return [-1, -1];
+    const rtt = number(sample[`ping_${key}`]); const loss = number(sample[`loss_${key}`]);
+    return [rtt ?? -1, loss !== undefined && loss <= 100 ? loss : -1];
+  }));
+  await env.CLIENT_LATENCY_DB.prepare("INSERT INTO cfsm_samples (node_id, minute, received_ms, metrics) VALUES (?, ?, ?, ?) ON CONFLICT(node_id, minute) DO UPDATE SET received_ms=excluded.received_ms, metrics=excluded.metrics WHERE excluded.received_ms >= cfsm_samples.received_ms")
+    .bind(body.id, minute, now, JSON.stringify(stored)).run();
+  await env.CLIENT_LATENCY_DB.prepare("INSERT INTO cfsm_ping_summary (node_id, received_ms, summary) VALUES (?, ?, ?) ON CONFLICT(node_id) DO UPDATE SET received_ms=excluded.received_ms, summary=excluded.summary WHERE excluded.received_ms >= cfsm_ping_summary.received_ms")
+    .bind(body.id, now, JSON.stringify(summary)).run();
   return response({});
 }
 export function cfsmEnabled(env: CfsmEnv) { return !!env.CLIENT_LATENCY_DB && configFor(env).status === "enabled"; }
@@ -164,9 +178,13 @@ export async function cfsmNodes(env: CfsmEnv): Promise<Response> {
   const sql = "SELECT s.node_id, s.minute, s.received_ms, s.metrics FROM json_each(?) AS wanted JOIN cfsm_samples AS s ON s.node_id = wanted.value AND s.minute = (SELECT MAX(minute) FROM cfsm_samples WHERE node_id = wanted.value)";
   const result = await env.CLIENT_LATENCY_DB.prepare(sql).bind(JSON.stringify(config.nodes.map(node => node.id))).all<Row>();
   const byId = new Map(result.results.map(row => [row.node_id, row]));
+  const summaries = await env.CLIENT_LATENCY_DB.prepare("SELECT node_id, received_ms, summary FROM cfsm_ping_summary WHERE node_id IN (SELECT value FROM json_each(?))").bind(JSON.stringify(config.nodes.map(node => node.id))).all<{ node_id: string; received_ms: number; summary: string }>();
+  const summaryById = new Map(summaries.results.map(row => [row.node_id, row]));
   return response({ servers: config.nodes.map(({ id, name, metadata }) => {
     const row = byId.get(id);
-    return { ...(row ? asServer(id, name, row.received_ms, JSON.parse(row.metrics)) : { cfsm_id: id, name, online: false }), ...metadata };
+    const metrics = row ? JSON.parse(row.metrics) as Metrics : undefined;
+    const summary = summaryById.get(id);
+    return { ...(row && metrics ? { ...asServer(id, name, row.received_ms, metrics), ping_summary: summary?.received_ms === row.received_ms ? JSON.parse(summary.summary) : undefined } : { cfsm_id: id, name, online: false }), ...metadata };
   }) });
 }
 export async function cfsmHistory(request: Request, env: CfsmEnv): Promise<Response> {

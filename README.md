@@ -2,7 +2,9 @@
 
 ## 可选的 cfsm-agent 接入
 
-接收协议固定为官方 `huilang-me/cfsm-agent` v1.1.4，提交 `4645cca395a96061e1a979c970507fce12053123`。本仓库不会自动安装、配置或部署 Agent。启用前先对现有 `CLIENT_LATENCY_DB` 应用 `migrations/0005_cfsm_samples.sql`，再设置 Worker secret `CFSM_NODES`，其值是有序 JSON 数组。下面仅为登记格式，所有密钥均为占位值：
+接收协议固定为官方 `huilang-me/cfsm-agent` v1.1.4，提交 `4645cca395a96061e1a979c970507fce12053123`。本仓库不会自动安装、配置或部署 Agent。部署此版本 Worker 前必须先对 `CLIENT_LATENCY_DB` 按顺序应用 `migrations/0005_cfsm_samples.sql` 和 `migrations/0006_cfsm_ping_summary.sql`；已有 0005 的安装只需先应用 0006。旧版 Worker 可以与新增空表共存，回滚代码时保留该表。迁移后设置 Worker secret `CFSM_NODES`，其值是有序 JSON 数组。下面仅为登记格式，所有密钥均为占位值：
+
+CFSM 首页延迟面板在每次上报时从该节点最近 59 个分钟样本与当前样本生成一小时摘要，保存在 `0006_cfsm_ping_summary.sql` 创建的单节点最新摘要表中，随最新快照返回；首页不预取历史。摘要按普通卡的目标与时间槽均值计算，缺测不计入平均，100% 失败不计入 RTT；CFSM 的失败率来自 Agent 的滚动探测窗口，不等同 ICMP 丢包。未登记 IPv6 的槽位缺测，离线节点不显示旧摘要。每台每分钟上报时最多额外读取 59 行并写一条摘要（索引开销另计），约 84,960 行读取和 1,440 次摘要更新/天，重试和其他读写另计；历史不足时更少。每次节点列表读取每个已登记摘要各一行。旧样本不改写，首次新上报后生成摘要。
 
 ```json
 [

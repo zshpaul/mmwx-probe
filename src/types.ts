@@ -29,6 +29,7 @@ export interface ProbeConnHistory {
 
 export interface ProbeServer {
   cfsm_id?: string;
+  ping_summary?: number[][][];
   /** Operator-entered traffic reset day, not proof of Agent or provider configuration. */
   cfsm_traffic_reset_day?: number;
   cfsm_traffic_reset_time?: string;
