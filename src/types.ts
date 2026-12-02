@@ -40,6 +40,19 @@ export interface ProbeServer {
   cfsm_price_note?: string;
   cfsm_traffic_mode?: "both";
   cfsm_traffic_snapshot?: { used: number; total: number; unit: "GB"; reported_at: string; valid_until: string };
+  cfsm_traffic?: {
+    status: "active" | "recalibrate" | "expired";
+    reason?: string;
+    baseline_used_bytes: number;
+    total_bytes: number;
+    unit_base?: 1000 | 1024;
+    accumulated_rx: number;
+    accumulated_tx: number;
+    estimated_used_bytes: number;
+    baseline_at: string;
+    valid_until: string;
+    last_synced_at: string;
+  };
   swap_used?: number;
   swap_total?: number;
   process_count?: number;

@@ -1,0 +1,20 @@
+CREATE TABLE IF NOT EXISTS cfsm_traffic_state (
+  node_id TEXT PRIMARY KEY,
+  baseline_revision INTEGER NOT NULL,
+  baseline_used_bytes INTEGER NOT NULL,
+  total_bytes INTEGER NOT NULL,
+  unit_base INTEGER NOT NULL DEFAULT 1000,
+  baseline_at_ms INTEGER NOT NULL,
+  valid_until_ms INTEGER NOT NULL,
+  baseline_rx TEXT NOT NULL,
+  baseline_tx TEXT NOT NULL,
+  status TEXT NOT NULL,
+  reason TEXT,
+  last_received_ms INTEGER NOT NULL,
+  last_boot_ms INTEGER,
+  last_rx TEXT NOT NULL,
+  last_tx TEXT NOT NULL,
+  accumulated_rx INTEGER NOT NULL,
+  accumulated_tx INTEGER NOT NULL,
+  updated_ms INTEGER NOT NULL
+);

@@ -1,5 +1,7 @@
-﻿// HTTP report format: cfsm-agent v1.1.4 (4645cca395a96061e1a979c970507fce12053123).
-export interface CfsmEnv {
+﻿import { handleTrafficBaseline, readTrafficStateRow, readTrafficStates, updateTrafficOnReport, validRenewalTime, type CfsmTrafficEnv } from "./cfsm-traffic";
+
+// HTTP report format: cfsm-agent v1.1.4 (4645cca395a96061e1a979c970507fce12053123).
+export interface CfsmEnv extends CfsmTrafficEnv {
   CLIENT_LATENCY_DB?: D1Database;
   CFSM_NODES?: string;
 }
@@ -20,15 +22,6 @@ type CfsmMetadata = {
 };
 type CfsmNode = { id: string; name: string; secret: string; ipv6_nodes?: boolean; metadata?: CfsmMetadata };
 type CfsmConfig = { status: "disabled" | "invalid"; nodes: [] } | { status: "enabled"; nodes: CfsmNode[] };
-
-function validRenewalTime(value: unknown): value is string {
-  if (typeof value !== "string") return false;
-  const match = /^(\d{4})-(\d{2})-(\d{2})T([01]\d|2[0-3]):([0-5]\d):([0-5]\d)(Z|[+-](?:0\d|1[0-4]):[0-5]\d)$/.exec(value);
-  if (!match || !Number.isFinite(Date.parse(value))) return false;
-  const year = Number(match[1]), month = Number(match[2]), day = Number(match[3]);
-  if (year < 100 || month < 1 || month > 12 || day < 1 || day > new Date(Date.UTC(year, month, 0)).getUTCDate()) return false;
-  return !/^[+-]14:(?!00)/.test(match[7]);
-}
 
 // Treat the whole registry as invalid if any entry is ambiguous or malformed.
 function configFor(env: CfsmEnv): CfsmConfig {
@@ -136,8 +129,11 @@ export async function cfsmReport(request: Request, env: CfsmEnv): Promise<Respon
   }
   const now = Date.now();
   const minute = Math.floor(now / 60000);
-  const history = await env.CLIENT_LATENCY_DB.prepare("SELECT minute, received_ms, metrics FROM cfsm_samples WHERE node_id = ? AND minute >= ? AND minute < ? ORDER BY minute")
-    .bind(body.id, minute - 59, minute).all<Row>();
+  const [history, initialTrafficRow] = await Promise.all([
+    env.CLIENT_LATENCY_DB.prepare("SELECT minute, received_ms, metrics FROM cfsm_samples WHERE node_id = ? AND minute >= ? AND minute < ? ORDER BY minute")
+      .bind(body.id, minute - 59, minute).all<Row>(),
+    readTrafficStateRow(env.CLIENT_LATENCY_DB, body.id),
+  ]);
   const keys = ["ct", "cu", "cm", "node_1", "node_2", "node_3"];
   const samples = new Map(history.results.map(row => [row.minute, JSON.parse(row.metrics) as Metrics]));
   samples.set(minute, stored);
@@ -151,6 +147,7 @@ export async function cfsmReport(request: Request, env: CfsmEnv): Promise<Respon
     .bind(body.id, minute, now, JSON.stringify(stored)).run();
   await env.CLIENT_LATENCY_DB.prepare("INSERT INTO cfsm_ping_summary (node_id, received_ms, summary) VALUES (?, ?, ?) ON CONFLICT(node_id) DO UPDATE SET received_ms=excluded.received_ms, summary=excluded.summary WHERE excluded.received_ms >= cfsm_ping_summary.received_ms")
     .bind(body.id, now, JSON.stringify(summary)).run();
+  await updateTrafficOnReport(env.CLIENT_LATENCY_DB, body.id, stored, now, initialTrafficRow);
   return response({});
 }
 export function cfsmEnabled(env: CfsmEnv) { return !!env.CLIENT_LATENCY_DB && configFor(env).status === "enabled"; }
@@ -174,18 +171,33 @@ export async function cfsmNodes(env: CfsmEnv): Promise<Response> {
   const config = configFor(env);
   if (config.status === "disabled") return response({ servers: [] });
   if (config.status === "invalid" || !env.CLIENT_LATENCY_DB) return response({}, 503);
+  const ids = config.nodes.map(node => node.id);
   // json_each provides the IDs in one bound value without D1's compound SELECT limit.
   const sql = "SELECT s.node_id, s.minute, s.received_ms, s.metrics FROM json_each(?) AS wanted JOIN cfsm_samples AS s ON s.node_id = wanted.value AND s.minute = (SELECT MAX(minute) FROM cfsm_samples WHERE node_id = wanted.value)";
-  const result = await env.CLIENT_LATENCY_DB.prepare(sql).bind(JSON.stringify(config.nodes.map(node => node.id))).all<Row>();
+  const [result, summaries, trafficById] = await Promise.all([
+    env.CLIENT_LATENCY_DB.prepare(sql).bind(JSON.stringify(ids)).all<Row>(),
+    env.CLIENT_LATENCY_DB.prepare("SELECT node_id, received_ms, summary FROM cfsm_ping_summary WHERE node_id IN (SELECT value FROM json_each(?))").bind(JSON.stringify(ids)).all<{ node_id: string; received_ms: number; summary: string }>(),
+    readTrafficStates(env.CLIENT_LATENCY_DB, ids),
+  ]);
   const byId = new Map(result.results.map(row => [row.node_id, row]));
-  const summaries = await env.CLIENT_LATENCY_DB.prepare("SELECT node_id, received_ms, summary FROM cfsm_ping_summary WHERE node_id IN (SELECT value FROM json_each(?))").bind(JSON.stringify(config.nodes.map(node => node.id))).all<{ node_id: string; received_ms: number; summary: string }>();
   const summaryById = new Map(summaries.results.map(row => [row.node_id, row]));
   return response({ servers: config.nodes.map(({ id, name, metadata }) => {
     const row = byId.get(id);
     const metrics = row ? JSON.parse(row.metrics) as Metrics : undefined;
     const summary = summaryById.get(id);
-    return { ...(row && metrics ? { ...asServer(id, name, row.received_ms, metrics), ping_summary: summary?.received_ms === row.received_ms ? JSON.parse(summary.summary) : undefined } : { cfsm_id: id, name, online: false }), ...metadata };
+    const traffic = trafficById.get(id);
+    return {
+      ...(row && metrics ? { ...asServer(id, name, row.received_ms, metrics), ping_summary: summary?.received_ms === row.received_ms ? JSON.parse(summary.summary) : undefined } : { cfsm_id: id, name, online: false }),
+      ...metadata,
+      ...(traffic ? { cfsm_traffic: traffic } : {}),
+    };
   }) });
+}
+
+export async function cfsmTrafficBaseline(request: Request, env: CfsmEnv): Promise<Response> {
+  const config = configFor(env);
+  if (config.status !== "enabled") return response({ error: "cfsm not enabled" }, 503);
+  return handleTrafficBaseline(request, env, new Set(config.nodes.map(node => node.id)));
 }
 export async function cfsmHistory(request: Request, env: CfsmEnv): Promise<Response> {
   const config = configFor(env);

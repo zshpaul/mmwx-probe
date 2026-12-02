@@ -145,3 +145,67 @@ equal(priceCards({ online: true, renewal_cycle: "permanent", renewal_price_cny: 
 equal(priceCards({ online: true, renewal_cycle: "permanent", renewal_price: -1 }, 0).some(card => card.value === "免费"), false);
 equal(priceCards({ online: true }, 0).length, 0);
 equal(priceCards({ online: true, renewal_price: 0, renewal_cycle: "permanent" }, 0).length, 2);
+
+const gb = 1000 ** 3;
+const estimateBase = {
+  ...snapshotServer,
+  cfsm_traffic: {
+    status: "active" as const,
+    baseline_used_bytes: 5.95 * gb,
+    total_bytes: 100 * gb,
+    unit_base: 1000 as const,
+    accumulated_rx: 300_000_000,
+    accumulated_tx: 200_000_000,
+    estimated_used_bytes: 6.45 * gb,
+    baseline_at: "2026-12-02T10:46:00+08:00",
+    valid_until: "2026-12-30T00:05:00+08:00",
+    last_synced_at: "2026-12-02T10:47:00+08:00",
+  },
+};
+const estimateNow = Date.parse("2026-12-02T10:47:00+08:00");
+const estimateCard = renderToStaticMarkup(<ServerCard server={estimateBase} index={0} now={estimateNow} onPing={() => {}} />);
+const estimateList = renderToStaticMarkup(<ServerList nodes={[{ server: estimateBase, index: 0 }]} now={estimateNow} onPing={() => {}} />);
+const estimateDetails = renderToStaticMarkup(<ServerDetails server={estimateBase} index={0} updatedAt={estimateNow} />);
+for (const markup of [estimateCard, estimateList, estimateDetails]) {
+  equal(markup.includes("估算"), true);
+  equal(markup.includes("6.45 / 100 GB · 暂按 GB 估算") || markup.includes("6.5% 估算"), true);
+}
+equal(estimateCard.includes("6.5%"), true);
+equal(estimateDetails.includes("6.45%"), true);
+equal(estimateCard.includes("6.45 / 100 GB · 暂按 GB 估算"), true);
+equal(estimateCard.includes("基线 5.95 GB"), true);
+equal(estimateCard.includes("保守截止至"), true);
+equal(estimateCard.includes("4.05 / 100 GB"), false);
+equal(Math.round(Number(serverSortValue(estimateBase, "traffic", estimateNow) ?? 0) * 10), 65);
+
+const gib = 1024 ** 3;
+const binaryServer: ProbeServer = {
+  ...estimateBase,
+  cfsm_traffic: {
+    ...estimateBase.cfsm_traffic!,
+    baseline_used_bytes: 6 * gib,
+    total_bytes: 100 * gib,
+    unit_base: 1024,
+    accumulated_rx: 300 * 1024 * 1024,
+    accumulated_tx: 200 * 1024 * 1024,
+    estimated_used_bytes: 6 * gib + 500 * 1024 * 1024,
+  },
+};
+const binaryCard = renderToStaticMarkup(<ServerCard server={binaryServer} index={0} now={estimateNow} onPing={() => {}} />);
+equal(binaryCard.includes("6.49 / 100 GiB · 估算"), true);
+
+const recalServer: ProbeServer = {
+  ...estimateBase,
+  cfsm_traffic: { ...estimateBase.cfsm_traffic!, status: "recalibrate", reason: "counter_reset" },
+};
+const recalCard = renderToStaticMarkup(<ServerCard server={recalServer} index={0} now={estimateNow} onPing={() => {}} />);
+const recalList = renderToStaticMarkup(<ServerList nodes={[{ server: recalServer, index: 0 }]} now={estimateNow} onPing={() => {}} />);
+equal(recalCard.includes("需重校 / 100 GB"), true);
+equal(recalCard.includes("累计计数回退或网卡变化"), true);
+equal(recalList.includes("需重校"), true);
+equal(serverSortValue(recalServer, "traffic", estimateNow), undefined);
+
+const expiredEstimateCard = renderToStaticMarkup(<ServerCard server={estimateBase} index={0} now={Date.parse("2026-12-30T00:05:00+08:00")} onPing={() => {}} />);
+equal(expiredEstimateCard.includes("已跨期 / 100 G"), true);
+equal(expiredEstimateCard.includes("6.45"), false);
+equal(serverSortValue(estimateBase, "traffic", Date.parse("2026-12-30T00:05:00+08:00")), undefined);
