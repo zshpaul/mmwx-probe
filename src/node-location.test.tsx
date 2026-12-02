@@ -177,6 +177,10 @@ equal(estimateCard.includes("保守截止至"), false);
 equal(estimateCard.includes("4.05 / 100 GB"), false);
 equal(estimateDetails.includes("6.45%"), true);
 equal(estimateDetails.includes("6.45 / 100 GB"), true);
+equal(estimateDetails.includes("总流量"), true);
+equal(estimateDetails.includes("Agent 月度流量"), false);
+equal(estimateDetails.includes("周期流量"), false);
+equal(estimateDetails.includes("基线"), false);
 equal(estimateDetails.includes("保守截止至"), false);
 equal(Math.round(Number(serverSortValue(estimateBase, "traffic", estimateNow) ?? 0) * 10), 65);
 
