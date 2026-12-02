@@ -1,4 +1,4 @@
-import { cfsmReport, cfsmNodes, cfsmHistory, type CfsmEnv } from "./cfsm";
+import { cfsmReport, cfsmNodes, cfsmHistory, cfsmTrafficBaseline, type CfsmEnv } from "./cfsm";
 import { visitorResponse } from "./visitor";
 import { clientLatency } from "./client-latency";
 import { clientQuota } from "./client-quota";
@@ -134,6 +134,7 @@ export default {
     if (incoming.pathname === "/api/client-quota/v1/snapshot") return clientQuota(request, env);
     if (incoming.pathname === "/api/client-rate/v1/snapshot") return clientRate(request, env);
     if (incoming.pathname === "/api/cfsm/report") return cfsmReport(request, env);
+    if (incoming.pathname === "/api/cfsm/traffic-baseline") return cfsmTrafficBaseline(request, env);
     if (incoming.pathname === "/api/cfsm/nodes" || incoming.pathname === "/api/cfsm/history") {
       if (request.method !== "GET") return new Response("Method not allowed", { status: 405 });
       if (!fromOwnPage(request, incoming.origin)) return new Response("Not found", { status: 404 });

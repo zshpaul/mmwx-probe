@@ -2,7 +2,7 @@
 
 ## 可选的 cfsm-agent 接入
 
-接收协议固定为官方 `huilang-me/cfsm-agent` v1.1.4，提交 `4645cca395a96061e1a979c970507fce12053123`。本仓库不会自动安装、配置或部署 Agent。部署此版本 Worker 前必须先对 `CLIENT_LATENCY_DB` 按顺序应用 `migrations/0005_cfsm_samples.sql` 和 `migrations/0006_cfsm_ping_summary.sql`；已有 0005 的安装只需先应用 0006。旧版 Worker 可以与新增空表共存，回滚代码时保留该表。迁移后设置 Worker secret `CFSM_NODES`，其值是有序 JSON 数组。下面仅为登记格式，所有密钥均为占位值：
+接收协议固定为官方 `huilang-me/cfsm-agent` v1.1.4，提交 `4645cca395a96061e1a979c970507fce12053123`。本仓库不会自动安装、配置或部署 Agent。部署此版本 Worker 前必须先对 `CLIENT_LATENCY_DB` 按顺序应用 `migrations/0005_cfsm_samples.sql`、`migrations/0006_cfsm_ping_summary.sql` 和 `migrations/0007_cfsm_traffic.sql`；已有 0005/0006 的安装只需先应用后续迁移。旧版 Worker 可以与新增空表共存，回滚代码时保留该表。迁移后设置 Worker secret `CFSM_NODES`，其值是有序 JSON 数组。下面仅为登记格式，所有密钥均为占位值：
 
 CFSM 首页延迟面板在每次上报时从该节点最近 59 个分钟样本与当前样本生成一小时摘要，保存在 `0006_cfsm_ping_summary.sql` 创建的单节点最新摘要表中，随最新快照返回；首页不预取历史。摘要按普通卡的目标与时间槽均值计算，缺测不计入平均，100% 失败不计入 RTT；CFSM 的失败率来自 Agent 的滚动探测窗口，不等同 ICMP 丢包。未登记 IPv6 的槽位缺测，离线节点不显示旧摘要。每台每分钟上报时最多额外读取 59 行并写一条摘要（索引开销另计），约 84,960 行读取和 1,440 次摘要更新/天，重试和其他读写另计；历史不足时更少。每次节点列表读取每个已登记摘要各一行。旧样本不改写，首次新上报后生成摘要。
 
@@ -37,6 +37,8 @@ CFSM 首页延迟面板在每次上报时从该节点最近 59 个分钟样本�
 `cfsm_traffic_allowance` 按用户提供的单位原样展示（如 `100 G`），不换算为字节；`cfsm_traffic_mode: "both"` 登记上行加下行的套餐规则。当前没有可信的套餐用量或周期基线时显示缺项，不用 Agent 网卡月度计数替代账单用量。流量重置登记为每月 30 日 00:05:00，与到期规则独立；香港时间仅为站点计算约定，二月及服务商实际时区尚待确认。
 
 可在对应节点 `metadata` 内增加人工账单快照，例如 `"cfsm_traffic_snapshot": {"used":4.05,"total":100,"unit":"GB","reported_at":"2026-12-02T09:00:00+08:00","valid_until":"2026-12-30T00:05:00+08:00"}`。时间仅为格式示例，登记时必须替换为用户报告或录入时间及已确认的本期截止时间，时间必须带时区；`used` 和 `total` 使用相同的 GB 口径，不换算字节。首页显示快照和占比，提示不自动累计；截止时刻及之后不再显示该值。下期需要重新登记可信快照，无法确认截止时间时不要填写。修改 secret 时必须保留完整现有清单和密钥。
+
+如需在服务商基线上按 Agent 原始累计 `net_rx` / `net_tx` 自动累加双向估算用量（不重写含节点密钥的 `CFSM_NODES`），可单独设置 Worker secret `CFSM_TRAFFIC_TOKEN` 并在应用 `migrations/0007_cfsm_traffic.sql` 后，通过 `POST /api/cfsm/traffic-baseline`（`https:` + `Authorization: Bearer $CFSM_TRAFFIC_TOKEN`）建立或重校基线；支持 `GET` 查询和 `DELETE` 回退，未配置 token 或鉴权失败返回 `503`/`401`，禁止匿名写入。最少输入为 `node_id`、`used_bytes`（本期已用字节）、`total_bytes`（本期总额度字节）、`observed_at`（带时区读数时间）和 `valid_until`（带时区本期截止时间）；未显式提供 `baseline_rx`/`baseline_tx` 时自动按主键索引取 `observed_at` 附近 5 分钟内最接近的真实样本并回放至当前（无接近样本或期间发生中断则返回 409）。每次上报仅额外读 1 行 `cfsm_traffic_state`（约 1,440 读/天/节点）并在有效衔接时通过 `(baseline_revision, last_received_ms)` 条件更新写 1 行（至多 1,440 写/天/节点）；`GET /api/cfsm/nodes` 按 `json_each` 一次读取各节点最新状态（至多 N 行，零历史扫描）。乱序或重复上报直接跳过，不双计或产生负差；遇到 `net_rx`/`net_tx` 回退、缺失、`boot_time` 跳变超过 30 秒（重启）或跨账期过期时立即停止累计并标记为“需重校”或“已跨期”，页面明确标示“估算”；人工 `cfsm_traffic_snapshot` 保留为过渡方案，已建立的基线优先于同期或更早的人工快照。
 
 `cfsm_expiry_rule: "day_after_30_1000_hkt"` 按香港时间推算每月 30 日次日 10:00 到期：31 天的月份为当月 31 日，30 天的月份为次月 1 日；二月没有 30 日，不能推算。到期瞬间转到下一有效周期；若下一周期为二月则保持未知，不跳过二月。已明确知道具体到期时间时可填带时区的 `cfsm_next_renewal_at`，例如 `"2027-02-28T10:00:00+08:00"`（仅格式示例），覆盖推算并在过期后显示已到期，须按真实日期更新。规则推算的到期时间会用于普通卡剩余时间和财务剩余价值估算；财务按原有 30 天周期折算，非账单或退款额。`cfsm_renewal_day` 为没有上述到期规则时的独立可选日历显示。
 

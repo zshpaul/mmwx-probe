@@ -12,7 +12,7 @@ import { EmeraldPingSummary, PingDialog } from "./EmeraldPing";
 import { ServerDetails } from "./ServerDetails";
 import { ServerList } from "./ServerList";
 import { OsIcon, RegionFlag } from "./ServerSymbols";
-import { billableTraffic, trafficReading, trafficUsageLabel } from "./traffic-display";
+import { billableTraffic, cfsmTrafficQuantity, cfsmTrafficTooltip, trafficReading, trafficUsageLabel } from "./traffic-display";
 import { bytes, cfsmRenewalDays, isNumber, locationName, nodeLocation, percent, priceCards, ratio, speed, uptime } from "./emerald-model";
 import { loadAverage } from "./telemetry-display";
 import { ClientLatencyDialog, ClientLatencySummary, clientPresence, useClientLatency, type ClientGroup, type ClientPresence } from "./ClientLatency";
@@ -33,6 +33,17 @@ export function ServerCard({ server, group, quota, rate, index, now, tri, onPing
   const traffic = server ? billableTraffic(server) : undefined;
   const reading = server ? trafficReading(server, now) : undefined;
   const trafficSnapshot = reading?.snapshot;
+  const trafficEstimate = reading?.estimate;
+  const serverTrafficQuantity = server && (trafficEstimate
+    ? cfsmTrafficQuantity(trafficEstimate, server.cfsm_traffic_allowance)
+    : trafficSnapshot
+      ? `${trafficSnapshot.used} / ${trafficSnapshot.total} ${trafficSnapshot.unit}`
+      : `${bytes(traffic)}${server.cfsm_traffic_allowance ? ` / ${server.cfsm_traffic_allowance}` : isNumber(server.traffic_limit) && server.traffic_limit > 0 ? ` / ${bytes(server.traffic_limit)}` : ""}`);
+  const serverTrafficTitle = trafficEstimate
+    ? cfsmTrafficTooltip(trafficEstimate)
+    : trafficSnapshot
+      ? `人工快照报告或录入时间：${trafficSnapshot.reported_at}；有效至 ${trafficSnapshot.valid_until}，不会自动累计`
+      : server && trafficUsageLabel(server);
   const localPreview = typeof location !== "undefined" && ["localhost", "127.0.0.1"].includes(location.hostname) && new URLSearchParams(location.search).has("preview");
   const groupPrice = group ? clientGroupPrice(group.id, localPreview) : undefined;
   const prices = priceCards(server ?? groupPrice ?? {}, now);
@@ -58,7 +69,7 @@ export function ServerCard({ server, group, quota, rate, index, now, tri, onPing
       {(group || (server && isNumber(server.cpu_pct))) && <Usage label="CPU" empty={!!group && !placeholders} value={placeholders ? 0 : server?.cpu_pct} quantity={server ? loadAverage(server.loadavg) : undefined} title={placeholders ? "占位值，非实测" : server?.loadavg} />}
       {(group || (server && (isNumber(server.mem_used) || isNumber(server.mem_total)))) && <Usage label="内存" empty={!!group && !placeholders} value={placeholders ? 0 : server && ratio(server.mem_used, server.mem_total)} quantity={placeholders ? "0 B / 0 B" : server && `${bytes(server.mem_used)} / ${bytes(server.mem_total)}`} title={placeholders ? "占位值，非实测" : undefined} />}
       {(group || (server && (isNumber(server.disk_used) || isNumber(server.disk_total)))) && <Usage label="硬盘" empty={!!group && !placeholders} value={placeholders ? 0 : server && ratio(server.disk_used, server.disk_total)} quantity={placeholders ? "0 B / 0 B" : server && `${bytes(server.disk_used)} / ${bytes(server.disk_total)}`} title={placeholders ? "占位值，非实测" : undefined} />}
-      {(group || (server && (isNumber(traffic) || !!server.cfsm_traffic_allowance || !!trafficSnapshot))) && <Usage label="流量" empty={!!group && !quota && !showUnknownQuota && !dmitPlaceholders} value={group ? ratio(clientTraffic.used, clientTraffic.total) ?? (dmitPlaceholders ? 0 : undefined) : server && (trafficSnapshot ? ratio(reading?.used, reading?.total) : ratio(traffic, server.traffic_limit))} quantity={group ? clientTrafficText ?? (showUnknownQuota ? "未知" : undefined) : server && (trafficSnapshot ? `${trafficSnapshot.used} / ${trafficSnapshot.total} ${trafficSnapshot.unit}` : `${bytes(traffic)}${server.cfsm_traffic_allowance ? ` / ${server.cfsm_traffic_allowance}` : isNumber(server.traffic_limit) && server.traffic_limit > 0 ? ` / ${bytes(server.traffic_limit)}` : ""}`)} title={group ? clientTrafficTitle : trafficSnapshot ? `人工快照报告或录入时间：${trafficSnapshot.reported_at}；有效至 ${trafficSnapshot.valid_until}，不会自动累计` : server && trafficUsageLabel(server)} />}
+      {(group || (server && (isNumber(traffic) || !!server.cfsm_traffic_allowance || !!trafficSnapshot || !!trafficEstimate))) && <Usage label="流量" empty={!!group && !quota && !showUnknownQuota && !dmitPlaceholders} value={group ? ratio(clientTraffic.used, clientTraffic.total) ?? (dmitPlaceholders ? 0 : undefined) : server && (trafficEstimate ? ratio(reading?.used, trafficEstimate.total) : trafficSnapshot ? ratio(reading?.used, reading?.total) : ratio(traffic, server.traffic_limit))} quantity={group ? clientTrafficText ?? (showUnknownQuota ? "未知" : undefined) : serverTrafficQuantity} title={group ? clientTrafficTitle : serverTrafficTitle} />}
     </div>
     <div className="card-facts">
       {offline && <div className="offline-overlay"><strong>离线</strong>{server?.last_seen && <span>{new Date(server.last_seen).toLocaleString("zh-CN", { hour12: false })}</span>}{group && <button className="offline-history" onClick={event => { event.stopPropagation(); onPing(); }}>查看历史</button>}</div>}

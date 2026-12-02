@@ -1,7 +1,8 @@
 ﻿import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
-import { cfsmReport, cfsmNodes, cfsmHistory } from "../worker/cfsm.ts";
+import { cfsmReport, cfsmNodes, cfsmHistory, cfsmTrafficBaseline } from "../worker/cfsm.ts";
+import { advanceTrafficState, parseCounter } from "../worker/cfsm-traffic.ts";
 import worker from "../worker/index.ts";
 import { resolve } from "node:path";
 const db = new DatabaseSync(":memory:");
@@ -11,7 +12,7 @@ const before = db.prepare("SELECT * FROM client_latency").get();
 db.exec(readFileSync(resolve("migrations/0005_cfsm_samples.sql"), "utf8"));
 db.exec(readFileSync(resolve("migrations/0006_cfsm_ping_summary.sql"), "utf8"));
 assert.deepEqual(db.prepare("SELECT * FROM client_latency").get(), before);
-const d1 = { prepare(sql) { let params = []; return { bind(...args) { params = args; return this; }, async run() { db.prepare(sql).run(...params); }, async first() { return db.prepare(sql).get(...params); }, async all() { return { results: db.prepare(sql).all(...params) }; } }; } };
+const d1 = { prepare(sql) { let params = []; return { bind(...args) { params = args; return this; }, async run() { const r = db.prepare(sql).run(...params); return { meta: { changes: Number(r.changes) } }; }, async first() { return db.prepare(sql).get(...params); }, async all() { return { results: db.prepare(sql).all(...params) }; } }; } };
 const nodes = [
   { id: "cfsm-3", name: "Third", secret: "secret-three" },
   { id: "cfsm-1", name: "First", secret: "secret-one" },
@@ -216,5 +217,145 @@ legacyDb.exec(readFileSync(resolve("migrations/0001_client_latency.sql"), "utf8"
 const legacyD1 = { prepare(sql) { let params = []; return { bind(...values) { params = values; return this; }, async run() { legacyDb.prepare(sql).run(...params); }, async first() { return legacyDb.prepare(sql).get(...params); } }; } };
 await worker.scheduled({}, { CLIENT_LATENCY_DB: legacyD1 });
 legacyDb.close();
+
+// Traffic baseline & bidirectional cumulative RX/TX delta tests (migration 0007)
+db.exec(readFileSync(resolve("migrations/0007_cfsm_traffic.sql"), "utf8"));
+const trafficToken = "traffic-admin-token-001";
+const trafficEnv = { ...env, CFSM_TRAFFIC_TOKEN: trafficToken };
+const baselineReq = (method, path, body, auth = `Bearer ${trafficToken}`) =>
+  cfsmTrafficBaseline(new Request(`https://probe.test${path}`, {
+    method,
+    headers: { ...(auth ? { Authorization: auth } : {}), ...(body ? { "Content-Type": "application/json" } : {}) },
+    ...(body ? { body: typeof body === "string" ? body : JSON.stringify(body) } : {}),
+  }), trafficEnv);
+
+// Auth & protocol guards: never allow anonymous writes or non-HTTPS
+assert.equal((await cfsmTrafficBaseline(new Request("https://probe.test/api/cfsm/traffic-baseline", { method: "POST", body: "{}" }), env)).status, 503);
+assert.equal((await baselineReq("POST", "/api/cfsm/traffic-baseline", {}, "")).status, 401);
+assert.equal((await baselineReq("POST", "/api/cfsm/traffic-baseline", {}, "Bearer wrong")).status, 401);
+assert.equal((await cfsmTrafficBaseline(new Request("http://probe.test/api/cfsm/traffic-baseline", { method: "POST", headers: { Authorization: `Bearer ${trafficToken}` }, body: "{}" }), trafficEnv)).status, 400);
+assert.equal((await baselineReq("GET", "/api/cfsm/traffic-baseline?node_id=cfsm-1", undefined, "")).status, 401);
+assert.equal((await baselineReq("GET", "/api/cfsm/traffic-baseline?node_id=unknown")).status, 404);
+
+// Strict counter parsing avoids whitespace coercion & float precision loss
+assert.equal(parseCounter(" "), undefined);
+assert.equal(parseCounter("-1"), undefined);
+assert.equal(parseCounter("1.5"), undefined);
+assert.equal(parseCounter("9007199254740993"), 9007199254740993n);
+
+// Seed realistic anchor & intermediate samples for cfsm-1 around now - 2 minutes
+const baseNow = Date.now();
+const min0 = Math.floor((baseNow - 120_000) / 60000);
+const min1 = min0 + 1;
+const rx0 = 5_000_000_000n;
+const tx0 = 4_000_000_000n;
+const rx1 = rx0 + 300_000_000n;
+const tx1 = tx0 + 200_000_000n;
+const bootMs = baseNow - 10 * 86400_000;
+db.prepare("DELETE FROM cfsm_samples WHERE node_id = 'cfsm-1' AND minute >= ?").run(min0 - 5);
+db.prepare("INSERT OR REPLACE INTO cfsm_samples VALUES (?,?,?,?)").run("cfsm-1", min0, min0 * 60000 + 5000, JSON.stringify({ net_rx: rx0.toString(), net_tx: tx0.toString(), boot_time: String(bootMs) }));
+db.prepare("INSERT OR REPLACE INTO cfsm_samples VALUES (?,?,?,?)").run("cfsm-1", min1, min1 * 60000 + 5000, JSON.stringify({ net_rx: rx1.toString(), net_tx: tx1.toString(), boot_time: String(bootMs + 1500) }));
+
+const observedAt = new Date(min0 * 60000 + 10000).toISOString();
+const validUntil = new Date(baseNow + 10 * 86400_000).toISOString();
+const farPastObserved = new Date(min0 * 60000 - 3_600_000).toISOString();
+assert.equal((await baselineReq("POST", "/api/cfsm/traffic-baseline", {
+  node_id: "cfsm-1", used_bytes: 1000, total_bytes: 100_000_000_000, observed_at: farPastObserved, valid_until: validUntil,
+})).status, 409);
+
+// Establish baseline: auto-anchors at min0 (+5s) and replays min1 (+300MB RX, +200MB TX)
+const created = await baselineReq("POST", "/api/cfsm/traffic-baseline", {
+  node_id: "cfsm-1",
+  used_bytes: 5_000_000_000,
+  total_bytes: 100_000_000_000,
+  observed_at: observedAt,
+  valid_until: validUntil,
+});
+assert.equal(created.status, 200);
+const createdJson = await created.json();
+assert.equal(createdJson.baseline_revision, 1);
+assert.equal(createdJson.baseline.status, "active");
+assert.equal(createdJson.baseline.accumulated_rx, 300_000_000);
+assert.equal(createdJson.baseline.accumulated_tx, 200_000_000);
+assert.equal(createdJson.baseline.estimated_used_bytes, 5_500_000_000);
+
+// New live report adds bidirectional delta even with normal ~2s boot_time jitter
+const rx2 = rx1 + 100_000_000n;
+const tx2 = tx1 + 50_000_000n;
+assert.equal((await cfsmReport(new Request("https://example.test/api/cfsm/report", {
+  method: "POST",
+  body: JSON.stringify({ id: "cfsm-1", secret: "secret-one", metrics: { net_rx: rx2.toString(), net_tx: tx2.toString(), boot_time: String(bootMs - 1200) } }),
+}), trafficEnv)).status, 200);
+const nodesAfterReport = await (await cfsmNodes(trafficEnv)).json();
+const cfsm1Traffic = nodesAfterReport.servers.find(s => s.cfsm_id === "cfsm-1").cfsm_traffic;
+assert.equal(cfsm1Traffic.status, "active");
+assert.equal(cfsm1Traffic.accumulated_rx, 400_000_000);
+assert.equal(cfsm1Traffic.accumulated_tx, 250_000_000);
+assert.equal(cfsm1Traffic.estimated_used_bytes, 5_650_000_000);
+
+// Out-of-order & duplicate transitions never subtract or double-count
+const activeRow = db.prepare("SELECT * FROM cfsm_traffic_state WHERE node_id='cfsm-1'").get();
+assert.equal(advanceTrafficState(activeRow, { net_rx: "1", net_tx: "1", boot_time: String(bootMs) }, activeRow.last_received_ms).kind, "noop");
+assert.equal(advanceTrafficState(activeRow, { net_rx: "999999999999", net_tx: "999999999999", boot_time: String(bootMs) }, activeRow.last_received_ms - 1000).kind, "noop");
+
+// Counter regression (without reboot) freezes accumulation and marks recalibrate
+const regressed = advanceTrafficState(activeRow, { net_rx: "167707", net_tx: "104458", boot_time: String(bootMs) }, activeRow.last_received_ms + 60_000);
+assert.equal(regressed.kind, "update");
+assert.equal(regressed.next.status, "recalibrate");
+assert.equal(regressed.next.reason, "counter_reset");
+assert.equal(regressed.next.accumulated_rx, activeRow.accumulated_rx);
+assert.equal(regressed.next.accumulated_tx, activeRow.accumulated_tx);
+
+// Reboot (>30s boot_time jump) even when counters appear larger freezes & marks recalibrate
+const rebooted = advanceTrafficState(activeRow, { net_rx: (rx2 + 100n).toString(), net_tx: (tx2 + 100n).toString(), boot_time: String(bootMs + 120_000) }, activeRow.last_received_ms + 60_000);
+assert.equal(rebooted.kind, "update");
+assert.equal(rebooted.next.status, "recalibrate");
+assert.equal(rebooted.next.reason, "reboot");
+
+// Missing counters freeze & mark recalibrate
+const missingCounter = advanceTrafficState(activeRow, { cpu: "5" }, activeRow.last_received_ms + 60_000);
+assert.equal(missingCounter.next.status, "recalibrate");
+assert.equal(missingCounter.next.reason, "missing_counters");
+
+// Cross billing period freezes accumulation & marks expired
+const crossed = advanceTrafficState(activeRow, { net_rx: (rx2 + 500n).toString(), net_tx: (tx2 + 500n).toString(), boot_time: String(bootMs) }, activeRow.valid_until_ms);
+assert.equal(crossed.next.status, "expired");
+assert.equal(crossed.next.reason, "period_ended");
+assert.equal(crossed.next.accumulated_rx, activeRow.accumulated_rx);
+
+// Live counter regression via cfsmReport persists recalibrate and stops future updates
+assert.equal((await cfsmReport(new Request("https://example.test/api/cfsm/report", {
+  method: "POST",
+  body: JSON.stringify({ id: "cfsm-1", secret: "secret-one", metrics: { net_rx: "100", net_tx: "100", boot_time: String(bootMs) } }),
+}), trafficEnv)).status, 200);
+const recalState = (await (await baselineReq("GET", "/api/cfsm/traffic-baseline?node_id=cfsm-1")).json()).baseline;
+assert.equal(recalState.status, "recalibrate");
+assert.equal(recalState.reason, "counter_reset");
+assert.equal(recalState.estimated_used_bytes, 5_650_000_000);
+
+// Subsequent report while recalibrating must not advance usage
+assert.equal((await cfsmReport(new Request("https://example.test/api/cfsm/report", {
+  method: "POST",
+  body: JSON.stringify({ id: "cfsm-1", secret: "secret-one", metrics: { net_rx: "999999", net_tx: "999999", boot_time: String(bootMs) } }),
+}), trafficEnv)).status, 200);
+assert.equal((await (await baselineReq("GET", "/api/cfsm/traffic-baseline?node_id=cfsm-1")).json()).baseline.estimated_used_bytes, 5_650_000_000);
+
+// Recalibrating with explicit post-reset counters increments baseline_revision cleanly
+const recalibrated = await baselineReq("POST", "/api/cfsm/traffic-baseline", {
+  node_id: "cfsm-1",
+  used_bytes: 5_950_000_000,
+  total_bytes: 100_000_000_000,
+  observed_at: new Date(Date.now() - 1000).toISOString(),
+  valid_until: validUntil,
+  baseline_rx: "167707",
+  baseline_tx: "104458",
+});
+assert.equal(recalibrated.status, 200);
+assert.equal((await recalibrated.json()).baseline_revision, 2);
+
+// Delete baseline reverts node cleanly
+assert.equal((await baselineReq("DELETE", "/api/cfsm/traffic-baseline?node_id=cfsm-1")).status, 200);
+assert.equal((await (await cfsmNodes(trafficEnv)).json()).servers.find(s => s.cfsm_id === "cfsm-1").cfsm_traffic, undefined);
+
 db.close();
 console.log("PASS cfsm migration, protocol, authentication and history");

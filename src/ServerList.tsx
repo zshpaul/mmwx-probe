@@ -3,7 +3,7 @@ import { ChevronDown, ChevronUp } from "lucide-react";
 import type { ProbePayload, ProbeServer } from "./types";
 import { EmeraldPingSummary } from "./EmeraldPing";
 import { OsIcon, RegionFlag } from "./ServerSymbols";
-import { trafficReading, trafficUsageLabel } from "./traffic-display";
+import { cfsmTrafficTooltip, trafficReading, trafficUsageLabel } from "./traffic-display";
 import { bytes, isNumber, nodeLocation, percent, ratio, speed } from "./emerald-model";
 import { loadAverageTitle } from "./telemetry-display";
 import { serverDetailHref } from "./probe-view";
@@ -31,12 +31,18 @@ export function serverSortValue(server: ProbeServer, key: SortKey, now = Date.no
     case "rate": return isNumber(server.upload_speed) || isNumber(server.download_speed) ? (server.upload_speed ?? 0) + (server.download_speed ?? 0) : undefined;
   }
 }
-function Metric({ label, value, title }: { label: string; value?: number; title?: string }) {
-  return <span className="table-metric" title={title} data-label={label}><span>{percent(value)}</span><span className="track"><i style={{ width: `${Math.max(0, Math.min(100, value ?? 0))}%` }} /></span></span>;
+function Metric({ label, value, title, text }: { label: string; value?: number; title?: string; text?: string }) {
+  return <span className="table-metric" title={title} data-label={label}><span>{text ?? percent(value)}</span><span className="track"><i style={{ width: `${Math.max(0, Math.min(100, value ?? 0))}%` }} /></span></span>;
 }
 function TrafficMetric({ server, now }: { server: ProbeServer; now: number }) {
   const reading = trafficReading(server, now);
+  const estimate = reading.estimate;
   const snapshot = reading.snapshot;
+  if (estimate) {
+    const pct = ratio(reading.used, estimate.total);
+    const text = estimate.status === "active" ? `${percent(pct)} 估算` : estimate.status === "recalibrate" ? "需重校" : "已跨期";
+    return <Metric label="流量" value={pct} text={text} title={cfsmTrafficTooltip(estimate)} />;
+  }
   const title = snapshot ? `人工快照报告或录入时间：${snapshot.reported_at}；${snapshot.used} / ${snapshot.total} ${snapshot.unit}；有效至 ${snapshot.valid_until}，不会自动累计` : `${trafficUsageLabel(server)}：${bytes(reading.used)}${reading.total ? ` / ${bytes(reading.total)}` : ""}`;
   return <Metric label="流量" value={ratio(reading.used, reading.total)} title={title} />;
 }

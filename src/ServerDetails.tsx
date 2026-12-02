@@ -4,7 +4,7 @@ import { ArrowLeft, Banknote, CalendarDays, Coins, Cpu, HardDrive, MemoryStick, 
 import type { ProbeServer } from "./types";
 import { OsIcon, RegionFlag } from "./ServerSymbols";
 import { PingHistory } from "./EmeraldPing";
-import { billableTraffic, trafficUsageLabel } from "./traffic-display";
+import { billableTraffic, cfsmTrafficQuantity, cfsmTrafficTooltip, trafficReading, trafficUsageLabel } from "./traffic-display";
 import { requestJson } from "./request-json";
 import { bytes, cfsmDetailRanges, detailRanges, historyRows, isNumber, nodeLocation, percent, priceCards, ratio, requestRange, speed, uptime, type DetailRange, type SystemResponse } from "./emerald-model";
 const Trend = lazy(() => import("./Trend"));
@@ -49,9 +49,13 @@ export function ServerDetails({ server, index, updatedAt }: { server: ProbeServe
     return () => { controller.abort(); window.clearInterval(timer); };
   }, [index, range, server.cfsm_id]);
   const rows = useMemo(() => historyRows(history, range), [history, range]);
-  const prices = priceCards(server, updatedAt ?? Date.now());
+  const now = updatedAt ?? Date.now();
+  const prices = priceCards(server, now);
   const present = (current: unknown, ...keys: string[]) => isNumber(current) || keys.some(key => Array.isArray(history?.series?.[key]) && history.series[key]!.length > 0);
   const traffic = billableTraffic(server);
+  const reading = trafficReading(server, now);
+  const estimate = reading.estimate;
+  const snapshot = reading.snapshot;
   const hardware: InfoItem[] = [
     { label: "CPU", value: server.cpu_model ? `${server.cpu_model}${server.cpu_cores ? ` (x${server.cpu_cores})` : ""}` : isNumber(server.cpu_cores) ? `${server.cpu_cores} 核` : undefined, icon: Cpu, wide: true },
     { label: "架构", value: server.arch, icon: Workflow },
@@ -73,7 +77,7 @@ export function ServerDetails({ server, index, updatedAt }: { server: ProbeServe
     { label: "磁盘等待 / 利用率", value: server.disk_io && isNumber(server.disk_io.await_ms) && isNumber(server.disk_io.util) ? `${server.disk_io.await_ms} ms / ${server.disk_io.util}%` : undefined, icon: HardDrive },
   ];
   const network: InfoItem[] = [
-    { label: "总流量", value: isNumber(traffic) ? `${bytes(traffic)}${isNumber(server.traffic_limit) && server.traffic_limit > 0 ? ` / ${bytes(server.traffic_limit)}` : ""}` : undefined, icon: Network, title: trafficUsageLabel(server), progress: ratio(traffic, server.traffic_limit), aside: isNumber(server.traffic_used_up) && isNumber(server.traffic_used_down) ? `${bytes(server.traffic_used_up)} / ${bytes(server.traffic_used_down)}` : undefined },
+    { label: estimate ? (estimate.unitBase === 1000 ? "周期流量（暂按 GB 估算）" : "周期流量（估算）") : snapshot ? "周期流量（快照）" : "总流量", value: estimate ? cfsmTrafficQuantity(estimate, server.cfsm_traffic_allowance) : snapshot ? `${snapshot.used} / ${snapshot.total} ${snapshot.unit}` : isNumber(traffic) ? `${bytes(traffic)}${isNumber(server.traffic_limit) && server.traffic_limit > 0 ? ` / ${bytes(server.traffic_limit)}` : ""}` : undefined, icon: Network, title: estimate ? cfsmTrafficTooltip(estimate) : snapshot ? `人工快照报告或录入时间：${snapshot.reported_at}；有效至 ${snapshot.valid_until}，不会自动累计` : trafficUsageLabel(server), progress: estimate ? ratio(reading.used, estimate.total) : snapshot ? ratio(snapshot.used, snapshot.total) : ratio(traffic, server.traffic_limit), aside: estimate?.status === "active" ? `基线 + ↓${bytes(estimate.deltaRx, estimate.unitBase)} ↑${bytes(estimate.deltaTx, estimate.unitBase)}` : isNumber(server.traffic_used_up) && isNumber(server.traffic_used_down) ? `${bytes(server.traffic_used_up)} / ${bytes(server.traffic_used_down)}` : undefined },
     { label: "Agent 月度流量", value: isNumber(server.monthly_rx) && isNumber(server.monthly_tx) ? `↓ ${bytes(server.monthly_rx)} / ↑ ${bytes(server.monthly_tx)}` : undefined, icon: Network, title: "Agent 本地月度计数，非套餐账单口径" },
     { label: "网络速率", value: isNumber(server.upload_speed) || isNumber(server.download_speed) ? `↑ ${speed(server.upload_speed)}　↓ ${speed(server.download_speed)}` : undefined, icon: Network },
   ];

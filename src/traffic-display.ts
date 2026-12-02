@@ -1,4 +1,5 @@
 import type { ProbeServer } from './types'
+import { bytes } from './emerald-model'
 
 export type TrafficRange = 'period' | 'recent7'
 
@@ -104,8 +105,141 @@ export function cfsmTrafficSnapshot(server: ProbeServer, now: number) {
   return s
 }
 
+export type CfsmTrafficEstimate = {
+  status: 'active' | 'recalibrate' | 'expired'
+  reason?: string
+  used?: number
+  lastEstimatedUsed: number
+  total: number
+  unitBase: 1000 | 1024
+  baselineUsed: number
+  deltaRx: number
+  deltaTx: number
+  baselineAt: string
+  validUntil: string
+  lastSyncedAt: string
+}
+
+const validTrafficNumber = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value) && value >= 0
+
+export function formatCfsmTrafficAmount(value: number, unitBase: 1000 | 1024, includeUnit = true): string {
+  const giga = unitBase ** 3
+  const unit = unitBase === 1024 ? 'GiB' : 'GB'
+  if (value >= giga) {
+    const amount = value / giga
+    const text = Number.isInteger(amount) ? String(amount) : amount.toFixed(2).replace(/\.?0+$/, '')
+    return includeUnit ? `${text} ${unit}` : text
+  }
+  return bytes(value, unitBase)
+}
+
+export function cfsmTrafficQuantity(estimate: CfsmTrafficEstimate, allowance?: string): string {
+  const unit = estimate.unitBase === 1024 ? 'GiB' : 'GB'
+  const totalText = formatCfsmTrafficAmount(estimate.total, estimate.unitBase, true)
+  if (estimate.status === 'active' && estimate.used !== undefined) {
+    const usedText = estimate.used >= estimate.unitBase ** 3
+      ? formatCfsmTrafficAmount(estimate.used, estimate.unitBase, false)
+      : bytes(estimate.used, estimate.unitBase)
+    const tag = estimate.unitBase === 1000 ? '暂按 GB 估算' : '估算'
+    return `${usedText} / ${totalText} · ${tag}`
+  }
+  if (estimate.status === 'recalibrate') {
+    return `需重校 / ${totalText}`
+  }
+  return `已跨期 / ${allowance || totalText || unit}`
+}
+
+export function cfsmTrafficEstimate(server: ProbeServer, now: number): CfsmTrafficEstimate | undefined {
+  const t = server.cfsm_traffic
+  if (!t || !Number.isFinite(now)) return undefined
+  if (!validTrafficNumber(t.baseline_used_bytes) || !validTrafficNumber(t.total_bytes) || t.total_bytes <= 0 ||
+      !validTrafficNumber(t.accumulated_rx) || !validTrafficNumber(t.accumulated_tx) || !validTrafficNumber(t.estimated_used_bytes)) {
+    return undefined
+  }
+  const baselineAt = Date.parse(t.baseline_at)
+  const validUntil = Date.parse(t.valid_until)
+  const lastSynced = Date.parse(t.last_synced_at)
+  if (!Number.isFinite(baselineAt) || !Number.isFinite(validUntil) || !Number.isFinite(lastSynced) || baselineAt >= validUntil || now < baselineAt) {
+    return undefined
+  }
+  const unitBase: 1000 | 1024 = t.unit_base === 1024 ? 1024 : 1000
+  const status: CfsmTrafficEstimate['status'] =
+    now >= validUntil || t.status === 'expired'
+      ? 'expired'
+      : t.status === 'recalibrate'
+        ? 'recalibrate'
+        : 'active'
+  const reason = status === 'expired' ? (t.reason ?? 'period_ended') : t.reason
+  return {
+    status,
+    reason,
+    used: status === 'active' ? t.estimated_used_bytes : undefined,
+    lastEstimatedUsed: t.estimated_used_bytes,
+    total: t.total_bytes,
+    unitBase,
+    baselineUsed: t.baseline_used_bytes,
+    deltaRx: t.accumulated_rx,
+    deltaTx: t.accumulated_tx,
+    baselineAt: t.baseline_at,
+    validUntil: t.valid_until,
+    lastSyncedAt: t.last_synced_at,
+  }
+}
+
+export function trafficRecalibrationLabel(reason?: string): string {
+  switch (reason) {
+    case 'counter_reset':
+      return '累计计数回退或网卡变化'
+    case 'reboot':
+      return '机器重启导致计数器重置'
+    case 'missing_counters':
+    case 'missing_boot_time':
+      return '上报缺少累计计数或启动时间'
+    case 'overflow':
+      return '累计字节超出安全整数范围'
+    case 'period_ended':
+      return '已跨账期或基线已过期'
+    default:
+      return '无法可靠衔接累计增量'
+  }
+}
+
+function formatHktOrIso(iso: string): string {
+  const ms = Date.parse(iso)
+  if (!Number.isFinite(ms)) return iso
+  return `${new Intl.DateTimeFormat('zh-CN', {
+    timeZone: 'Asia/Hong_Kong',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  }).format(ms)} HKT`
+}
+
+export function cfsmTrafficTooltip(estimate: CfsmTrafficEstimate): string {
+  const unitNote = estimate.unitBase === 1000 ? '暂按十进制 GB（10^9）估算，可通过重校修正' : '按二进制 GiB（1024^3）估算'
+  if (estimate.status === 'active') {
+    return `${unitNote}（服务商基线 + CFSM 双向累计 RX/TX 增量，非实时账单）；基线 ${formatCfsmTrafficAmount(estimate.baselineUsed, estimate.unitBase)}（${formatHktOrIso(estimate.baselineAt)}）；增量 ↓ ${bytes(estimate.deltaRx, estimate.unitBase)} + ↑ ${bytes(estimate.deltaTx, estimate.unitBase)}；同步至 ${formatHktOrIso(estimate.lastSyncedAt)}；保守截止至 ${formatHktOrIso(estimate.validUntil)}（不代表服务商实际重置时刻）`
+  }
+  if (estimate.status === 'recalibrate') {
+    return `流量累计已停止，需要重校基线（${trafficRecalibrationLabel(estimate.reason)}）；中断前最后估算：${formatCfsmTrafficAmount(estimate.lastEstimatedUsed, estimate.unitBase)}（${formatHktOrIso(estimate.lastSyncedAt)}）`
+  }
+  return `本期基线已过期（保守截止至 ${formatHktOrIso(estimate.validUntil)}，不代表服务商实际重置时刻），已停止累计，需重校新周期基线`
+}
+
 export function trafficReading(server: ProbeServer, now: number) {
   const snapshot = cfsmTrafficSnapshot(server, now)
-  if (snapshot) return { used: snapshot.used, total: snapshot.total, snapshot }
-  return { used: billableTraffic(server), total: server.traffic_limit, snapshot: undefined }
+  const estimate = cfsmTrafficEstimate(server, now)
+  if (estimate) {
+    if (snapshot && Date.parse(snapshot.reported_at) > Date.parse(estimate.baselineAt)) {
+      return { used: snapshot.used, total: snapshot.total, snapshot, estimate: undefined }
+    }
+    return { used: estimate.used, total: estimate.total, snapshot: undefined, estimate }
+  }
+  if (snapshot) return { used: snapshot.used, total: snapshot.total, snapshot, estimate: undefined }
+  return { used: billableTraffic(server), total: server.traffic_limit, snapshot: undefined, estimate: undefined }
 }
