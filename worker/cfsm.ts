@@ -13,7 +13,8 @@ type CfsmMetadata = {
   cfsm_traffic_allowance?: string;
   cfsm_renewal_day?: number;
   cfsm_next_renewal_at?: string;
-  cfsm_expiry_rule?: "day_after_30_1000_hkt";
+  cfsm_expiry_rule?: "day_after_30_1000_hkt" | "monthly_1_1500_hkt";
+  cfsm_price_note?: string;
   cfsm_traffic_mode?: "both";
   cfsm_traffic_snapshot?: { used: number; total: number; unit: "GB"; reported_at: string; valid_until: string };
 };
@@ -51,7 +52,7 @@ function configFor(env: CfsmEnv): CfsmConfig {
     if (metadata !== undefined) {
       if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) return { status: "invalid", nodes: [] };
       const m = metadata as Record<string, unknown>;
-      if (Object.keys(m).some(key => !["region_country", "region_city", "renewal_price_cny", "renewal_cycle", "cfsm_traffic_reset_day", "cfsm_traffic_reset_time", "cfsm_traffic_allowance", "cfsm_renewal_day", "cfsm_next_renewal_at", "cfsm_expiry_rule", "cfsm_traffic_mode", "cfsm_traffic_snapshot"].includes(key)) ||
+      if (Object.keys(m).some(key => !["region_country", "region_city", "renewal_price_cny", "renewal_cycle", "cfsm_traffic_reset_day", "cfsm_traffic_reset_time", "cfsm_traffic_allowance", "cfsm_renewal_day", "cfsm_next_renewal_at", "cfsm_expiry_rule", "cfsm_price_note", "cfsm_traffic_mode", "cfsm_traffic_snapshot"].includes(key)) ||
         (m.region_country !== undefined && (typeof m.region_country !== "string" || !/^[A-Z]{2}$/.test(m.region_country))) ||
         (m.region_city !== undefined && (typeof m.region_city !== "string" || !m.region_city.trim() || m.region_city !== m.region_city.trim() || m.region_city.length > 100 || /[\u0000-\u001f\u007f]/.test(m.region_city))) ||
         (m.renewal_price_cny !== undefined && (typeof m.renewal_price_cny !== "number" || !Number.isFinite(m.renewal_price_cny) || m.renewal_price_cny < 0 || m.renewal_price_cny > 1_000_000_000)) ||
@@ -61,7 +62,8 @@ function configFor(env: CfsmEnv): CfsmConfig {
         (m.cfsm_traffic_allowance !== undefined && (typeof m.cfsm_traffic_allowance !== "string" || !/^[1-9]\d{0,8}(?:\.\d{1,3})? ?(?:G|GB|GiB|T|TB|TiB)$/.test(m.cfsm_traffic_allowance))) ||
         (m.cfsm_renewal_day !== undefined && (!Number.isInteger(m.cfsm_renewal_day) || (m.cfsm_renewal_day as number) < 1 || (m.cfsm_renewal_day as number) > 31)) ||
         (m.cfsm_next_renewal_at !== undefined && !validRenewalTime(m.cfsm_next_renewal_at)) ||
-        (m.cfsm_expiry_rule !== undefined && m.cfsm_expiry_rule !== "day_after_30_1000_hkt") ||
+        (m.cfsm_expiry_rule !== undefined && !["day_after_30_1000_hkt", "monthly_1_1500_hkt"].includes(String(m.cfsm_expiry_rule))) ||
+        (m.cfsm_price_note !== undefined && (typeof m.cfsm_price_note !== "string" || !m.cfsm_price_note.trim() || m.cfsm_price_note.length > 200 || /[\u0000-\u001f\u007f]/.test(m.cfsm_price_note))) ||
         (m.cfsm_traffic_mode !== undefined && m.cfsm_traffic_mode !== "both")) return { status: "invalid", nodes: [] };
       if (m.cfsm_traffic_snapshot !== undefined) {
         const v = m.cfsm_traffic_snapshot;
