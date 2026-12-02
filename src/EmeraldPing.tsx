@@ -43,7 +43,9 @@ export function EmeraldPingSummary({ server, index = 0, tri, onOpen, compact = f
   const ping = server.cfsm_id ? (server.ping || []).filter(item => ["ct", "cu", "cm"].includes(item.key || "")) : server.ping || [];
   const rows = triISPRows(server.cfsm_id ? undefined : tri, ping);
   const { data, loading, error } = usePingHistory(index, server, "1h", shouldPrefetchPingHistory(server, compact));
-  const stats = pingSummary(data?.all_series || [], data);
+  const snapshot = server.cfsm_id && server.online && server.ping_summary && server.last_seen && Number.isFinite(Date.parse(server.last_seen))
+    ? server.ping_summary.map((buckets, index) => ({ key: String(index), label: String(index), current_ms: -1, loss_pct: -1, buckets: buckets.map(point => ({ ms: point[0], loss: point[1] })) })) : [];
+  const stats = server.cfsm_id ? pingSummary(snapshot, { generated_at: Math.floor(Date.parse(server.last_seen || "") / 1000), bucket_sec: 60 }) : pingSummary(data?.all_series || [], data);
   return <PingSummaryLayout compact={compact} carrier={(rows.length ? rows : ["电信", "联通", "移动"].map(label => ({ label, series: undefined }))).slice(0, 3).map((row, index) => {
       const value = row.series && server.online && validLatency(row.series.current_ms) && validLoss(row.series.loss_pct) && row.series.loss_pct < 100 ? row.series.current_ms : undefined;
       return <span key={index} title={`${row.label}${row.series?.label && row.series.label !== row.label ? ` · ${row.series.label}` : ""}：${value === undefined ? "无响应或未上报" : `${Math.round(value)} ms`}`} className={`ping-text ${pingTone(value, "latency")}`}>{index > 0 && <b> · </b>}{value === undefined ? "—" : `${Math.round(value)}ms`}</span>;

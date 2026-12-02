@@ -4,6 +4,8 @@
 
 接收协议固定为官方 `huilang-me/cfsm-agent` v1.1.4，提交 `4645cca395a96061e1a979c970507fce12053123`。本仓库不会自动安装、配置或部署 Agent。启用前先对现有 `CLIENT_LATENCY_DB` 应用 `migrations/0005_cfsm_samples.sql`，再设置 Worker secret `CFSM_NODES`，其值是有序 JSON 数组。下面仅为登记格式，所有密钥均为占位值：
 
+CFSM 首页延迟面板在每次上报时从该节点最近 59 个分钟样本与当前样本生成一小时摘要，随最新快照返回；首页不预取历史。摘要按普通卡的目标与时间槽均值计算，缺测不计入平均，100% 失败不计入 RTT；CFSM 的失败率来自 Agent 的滚动探测窗口，不等同 ICMP 丢包。未登记 IPv6 的槽位缺测，离线节点不显示旧摘要。每台每分钟上报时最多额外读取 59 行，约 84,960 行/天，重试和其他读写另计；历史不足时更少。旧样本不改写，首次新上报后逐步产生摘要。
+
 ```json
 [
   {"id":"cfsm-1","name":"Server 1","secret":"REPLACE_WITH_RANDOM_SECRET_1","ipv6_nodes":true},

@@ -34,6 +34,10 @@ const cfsmWithLegacyTargets = renderToStaticMarkup(<EmeraldPingSummary server={c
 check(cfsmWithLegacyTargets.includes("20ms") && !cfsmWithLegacyTargets.includes("旧目标"), "CFSM snapshot must use its own carrier identity");
 check(!cfsmMarkup.includes("加载中") && cfsmMarkup.includes("ping-sample missing"), "CFSM history slots must remain missing without a request");
 check(!shouldPrefetchPingHistory(cfsm, false) && !shouldPrefetchPingHistory(cfsm, true), "CFSM cards must not prefetch");
+const summaryNode: ProbeServer = { ...cfsm, last_seen: "2026-12-02T02:00:00Z", ping_summary: [Array.from({length:60}, (_, i) => i === 59 ? [100, 0] : [-1, -1]), Array.from({length:60}, (_, i) => i === 59 ? [-1, 100] : [-1, -1])] };
+const summaryMarkup = renderToStaticMarkup(<EmeraldPingSummary server={summaryNode} onOpen={() => {}} />);
+check(summaryMarkup.includes("100 ms") && summaryMarkup.includes("50.0%"), "CFSM summary must preserve real failure and missing values");
+check(!renderToStaticMarkup(<EmeraldPingSummary server={{...summaryNode, online:false}} onOpen={() => {}} />).includes("100 ms"), "Offline snapshot must not appear current");
 check(shouldPrefetchPingHistory(server, false) && !shouldPrefetchPingHistory(server, true), "Legacy card and list polling must remain unchanged");
 const timed = pingSummary(server.ping!, { generated_at: 36059, bucket_sec: 1800 });
 check(timed.bars[0].time === 34200 && timed.bars[1].time === 35100, "Segments must use time boundaries, not last samples");
