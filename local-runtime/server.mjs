@@ -70,6 +70,8 @@ CREATE TRIGGER IF NOT EXISTS client_latency_sequence_delete AFTER DELETE ON clie
   DELETE FROM client_latency_sequence WHERE writer_id = OLD.writer_id AND id = OLD.id;
 END;
 `);
+// Apply the same idempotent schema used by D1, including on existing databases.
+db.exec(await readFile(join(dirname(fileURLToPath(import.meta.url)), "0008_client_latency_minute_summary.sql"), "utf8"));
 db.exec(`CREATE TABLE IF NOT EXISTS client_quota (
   group_id TEXT PRIMARY KEY, revision INTEGER NOT NULL, updated_at TEXT NOT NULL,
   upload_bytes INTEGER, download_bytes INTEGER, total_bytes INTEGER, expires_at TEXT);`);

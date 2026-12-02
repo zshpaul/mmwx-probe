@@ -50,6 +50,10 @@ const rate = { version: 1, group_id: "synthetic-group", observed_at: new Date().
 const postRate = (value, credential = token) => fetch(rateUrl, { method: "POST", headers: { Authorization: `Bearer ${credential}`, "Content-Type": "application/json" }, body: JSON.stringify(value) });
 const getRate = async () => (await (await fetch(`${rateUrl}?group_id=synthetic-group`)).json());
 try {
+  // Simulate a pre-0008 local installation; startup must upgrade it in place.
+  const legacy = new DatabaseSync(join(data, "client-latency.sqlite"));
+  legacy.exec(`CREATE TABLE client_latency (writer_id TEXT NOT NULL, id TEXT NOT NULL, group_id TEXT NOT NULL, group_alias TEXT NOT NULL, measured_at TEXT NOT NULL, measured_ms INTEGER NOT NULL, observed_at TEXT NOT NULL, node TEXT, status TEXT NOT NULL, delay_ms REAL, segment TEXT NOT NULL, PRIMARY KEY(writer_id,id));`);
+  legacy.close();
   await start();
   assert.deepEqual(await (await fetch(`${endpoint}/api/local/health`)).json(), { service: "meowx-client-latency", version: 1 });
   assert.equal((await (await fetch(`${endpoint}/api/probe`)).json()).local_client_only, true);
@@ -109,7 +113,16 @@ try {
   assert.equal((await post([tiedA, tiedB])).status, 200);
   const many = Array.from({ length: 12 }, (_, i) => ({ ...sample(`summary-${i}`), group_id: "summary-group", measured_at: sameTime, delay_ms: i }));
   assert.equal((await post(many)).status, 200);
+  const hourlyGroup = "8a0929c0a3e3ad68ff8be667470b45ca";
+  const minuteTime = new Date(Date.now() - 120000).toISOString();
+  const hourly = { ...sample("hourly-local"), group_id: hourlyGroup, measured_at: minuteTime, delay_ms: 123 };
+  assert.equal((await post([hourly])).status, 200);
+  assert.equal((await post([hourly])).status, 200);
   const summary = await (await fetch(`${endpoint}/api/client-latency/v1/samples?summary=1`)).json();
+  assert.equal(summary.samples.filter(item => item.group_id === hourlyGroup).length, 1);
+  assert.equal(summary.buckets[hourlyGroup].length, 10);
+  assert.equal(summary.buckets[hourlyGroup].find(item => item.latency_ms !== null).latency_ms, 123);
+  assert.equal(summary.buckets[hourlyGroup].find(item => item.latency_ms !== null).failure_pct, 0);
   assert.equal(summary.samples.filter(item => item.group_id === "pagination-group").length, 2);
   assert.ok(summary.samples.some(item => item.group_id === "synthetic-group"));
   assert.deepEqual(summary.samples.filter(item => item.group_id === "summary-group").map(item => item.delay_ms), [2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
