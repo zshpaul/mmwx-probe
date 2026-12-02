@@ -55,6 +55,7 @@ for (const badMetadata of [
   { cfsm_traffic_allowance:"100 \u0000" }, { cfsm_renewal_day:32 }, { cfsm_next_renewal_at:"2026-12-31" },
   { cfsm_next_renewal_at:"2027-02-31T00:00:00+08:00" }, { cfsm_next_renewal_at:"2026-12-31T00:00:00+14:30" },
   { cfsm_expiry_rule:"month_end" }, { cfsm_traffic_mode:"upload" },
+  { cfsm_price_note:"bad\nvalue" },
   { cfsm_traffic_snapshot: { used: -1, total: 100, unit: "GB", reported_at: "2026-12-02T09:00:00+08:00", valid_until: "2026-12-30T00:05:00+08:00" } },
   { cfsm_traffic_snapshot: { used: 4.05, total: 100, unit: "GB", reported_at: "2026-12-30T00:05:00+08:00", valid_until: "2026-12-02T09:00:00+08:00" } },
   { secret:"leak" }, { expires_at:"2027-01-01" },

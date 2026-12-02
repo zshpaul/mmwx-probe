@@ -35,6 +35,12 @@ assert.equal(priceCards(expiryRule, hk("2026-05-01T09:59:59")).find(card => card
 assert.equal(priceCards(expiryRule, hk("2026-05-01T10:00:00")).find(card => card.label === "剩余时间")?.value, "30");
 assert.equal(financeSummary([expiryRule], hk("2026-12-02T12:00:00"))[0].estimated, 1);
 assert.equal(financeSummary([expiryRule], hk("2027-02-10T12:00:00"))[0].estimated, 0);
+const monthlyFirst = { cfsm_id: "cfsm-2", cfsm_expiry_rule: "monthly_1_1500_hkt" as const, renewal_price_cny: 1.68, renewal_cycle: "month" as const };
+assert.equal(expiryTime(monthlyFirst, hk("2026-12-01T14:59:59")), hk("2026-12-01T15:00:00"));
+assert.equal(expiryTime(monthlyFirst, hk("2026-12-01T15:00:00")), hk("2027-01-01T15:00:00"));
+assert.equal(expiryTime(monthlyFirst, hk("2027-02-28T20:00:00")), hk("2027-03-01T15:00:00"));
+assert.equal(financeSummary([expiryRule, monthlyFirst], hk("2026-12-02T12:00:00"))[0].priced, 2);
+assert.equal(financeSummary([expiryRule, monthlyFirst], hk("2026-12-02T12:00:00"))[0].monthly, 4.67);
 assert.equal(requestRange("12h"), "24h");
 const end = 172800;
 const rows = historyRows({ generated_at: end, bucket_sec: 1800, buckets: 48, series: {

@@ -40,9 +40,14 @@ export function expiryTime(server: Partial<ProbeServer>, now: number): number | 
     const explicit = Date.parse(server.cfsm_next_renewal_at);
     return Number.isFinite(explicit) ? explicit : undefined;
   }
-  if (server.cfsm_expiry_rule !== "day_after_30_1000_hkt" || !Number.isFinite(now)) return undefined;
+  if (!Number.isFinite(now)) return undefined;
   const local = new Date(now + 8 * 3600_000);
   const year = local.getUTCFullYear(), month = local.getUTCMonth();
+  if (server.cfsm_expiry_rule === "monthly_1_1500_hkt") {
+    const current = Date.UTC(year, month, 1, 7);
+    return now < current ? current : Date.UTC(year, month + 1, 1, 7);
+  }
+  if (server.cfsm_expiry_rule !== "day_after_30_1000_hkt") return undefined;
   const candidate = (offset: number) => {
     const first = new Date(Date.UTC(year, month + offset, 1));
     const y = first.getUTCFullYear(), m = first.getUTCMonth();
@@ -109,7 +114,7 @@ export function priceCards(server: Partial<ProbeServer>, now: number): PriceCard
   const remaining = Number.isFinite(expiration) ? (expiration - now) / 86400000 : undefined;
   const cards: PriceCard[] = [];
   if (free) cards.push({ label: "节点价格", value: "免费" });
-  else if (hasPrice) cards.push({ label: "节点价格", value: money(price), unit: `${currency}${server.renewal_cycle ? ` / ${cycleNames[server.renewal_cycle]}` : ""}` });
+  else if (hasPrice) cards.push({ label: "节点价格", value: money(price), unit: `${currency}${server.renewal_cycle ? ` / ${cycleNames[server.renewal_cycle]}` : ""}`, title: server.cfsm_price_note });
   if (hasPrice && !free && days) cards.push({ label: "月均支出", value: money(price / days * 30), unit: `${currency} / 月`, title: `按 ${days} 天计费周期折算 30 天月均支出，非实际账单` });
   if (remaining !== undefined) cards.push({ label: "剩余时间", value: remaining <= 0 ? "已到期" : `${Math.ceil(remaining)}`, unit: remaining > 0 ? "天" : undefined, tone: remaining > 7 ? "positive" : "warning", title: `到期时间（香港时间${server.cfsm_expiry_rule && !server.expires_at && !server.cfsm_next_renewal_at ? "，规则推算" : ""}）：${new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Hong_Kong", dateStyle: "medium", timeStyle: "medium", hour12: false }).format(expiration)}` });
   else if (server.renewal_cycle === "permanent") cards.push({ label: "剩余时间", value: "长期" });

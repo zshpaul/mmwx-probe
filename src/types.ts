@@ -35,7 +35,8 @@ export interface ProbeServer {
   cfsm_traffic_allowance?: string;
   cfsm_renewal_day?: number;
   cfsm_next_renewal_at?: string;
-  cfsm_expiry_rule?: "day_after_30_1000_hkt";
+  cfsm_expiry_rule?: "day_after_30_1000_hkt" | "monthly_1_1500_hkt";
+  cfsm_price_note?: string;
   cfsm_traffic_mode?: "both";
   cfsm_traffic_snapshot?: { used: number; total: number; unit: "GB"; reported_at: string; valid_until: string };
   swap_used?: number;
