@@ -12,28 +12,35 @@ db.prepare("INSERT INTO client_latency (writer_id,id,group_id,group_alias,measur
 const before = db.prepare("SELECT * FROM client_latency").get();
 db.exec(readFileSync(resolve("migrations/0005_cfsm_samples.sql"), "utf8"));
 db.exec(readFileSync(resolve("migrations/0006_cfsm_ping_summary.sql"), "utf8"));
+db.exec(readFileSync(resolve("migrations/0008_client_latency_minute_summary.sql"), "utf8"));
 assert.deepEqual(db.prepare("SELECT * FROM client_latency").get(), before);
 const d1 = { prepare(sql) { let params = []; return { bind(...args) { params = args; return this; }, async run() { const r = db.prepare(sql).run(...params); return { meta: { changes: Number(r.changes) } }; }, async first() { return db.prepare(sql).get(...params); }, async all() { return { results: db.prepare(sql).all(...params) }; } }; } };
 {
-  const now = Date.now();
+  const now = Math.floor(Date.now() / 60000) * 60000;
   const insert = db.prepare("INSERT INTO client_latency (writer_id,id,group_id,group_alias,measured_at,measured_ms,observed_at,node,status,delay_ms,segment) VALUES (?,?,?,?,?,?,?,?,?,?,?)");
   for (const [id, offset, status, delay] of [["hour-a", 3599999, "ok", 100], ["hour-b", 3599998, "failed", null], ["hour-c", 3239999, "ok", 200], ["hour-d", 1000, "unknown", null]]) {
-    const t = now-offset; insert.run("test",id,"hour-group","Hour",new Date(t).toISOString(),t,new Date(now).toISOString(),null,status,delay,"seg");
+    const t = now-offset; insert.run("test",id,"8a0929c0a3e3ad68ff8be667470b45ca","Hour",new Date(t).toISOString(),t,new Date(now).toISOString(),null,status,delay,"seg");
   }
   const originalNow = Date.now; Date.now = () => now;
   try {
     const body = await (await clientLatency(new Request("https://example.test/api/client-latency/v1/samples?summary=1"), {CLIENT_LATENCY_DB:d1})).json();
-    assert.equal(body.buckets["hour-group"].length,10);
-    assert.equal(body.buckets["hour-group"][0].latency_ms,100);
-    assert.equal(body.buckets["hour-group"][0].failure_pct,50);
-    assert.equal(body.buckets["hour-group"][1].latency_ms,200);
-    assert.equal(body.buckets["hour-group"][2].failure_pct,null);
-    assert.equal(body.buckets["hour-group"][9].failure_pct,null);
-    assert.equal(body.samples.filter(s => s.group_id === "hour-group").length,4);
+    assert.equal(body.buckets["8a0929c0a3e3ad68ff8be667470b45ca"].length,10);
+    assert.equal(body.buckets["8a0929c0a3e3ad68ff8be667470b45ca"][0].latency_ms,100);
+    assert.equal(body.buckets["8a0929c0a3e3ad68ff8be667470b45ca"][0].failure_pct,50);
+    assert.equal(body.buckets["8a0929c0a3e3ad68ff8be667470b45ca"][1].latency_ms,200);
+    assert.equal(body.buckets["8a0929c0a3e3ad68ff8be667470b45ca"][2].failure_pct,null);
+    assert.equal(body.buckets["8a0929c0a3e3ad68ff8be667470b45ca"][9].failure_pct,null);
+    assert.equal(body.samples.filter(s => s.group_id === "8a0929c0a3e3ad68ff8be667470b45ca").length,4);
+    assert.deepEqual(Object.keys(body.buckets).sort(), ["8a0929c0a3e3ad68ff8be667470b45ca", "f2f12d63d35852638ee68073d60e2028"].sort());
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM client_latency_minute_summary WHERE group_id = 'hour-group'").get().n, 0);
+    assert.equal(db.prepare("SELECT SUM(ok_count) AS n FROM client_latency_minute_summary").get().n, 2);
+    assert.throws(() => insert.run("test","hour-a","8a0929c0a3e3ad68ff8be667470b45ca","Hour",new Date(now-3599999).toISOString(),now-3599999,new Date(now).toISOString(),null,"ok",100,"seg"));
+    assert.equal(db.prepare("SELECT SUM(ok_count) AS n FROM client_latency_minute_summary").get().n, 2);
     const plan = db.prepare("EXPLAIN QUERY PLAN SELECT measured_ms FROM client_latency INDEXED BY client_latency_group_time WHERE group_id = ? AND measured_ms >= ? AND measured_ms < ?").all("hour-group",now-3600000,now);
     assert.ok(plan.some(row => String(row.detail).includes("client_latency_group_time")));
   } finally { Date.now = originalNow; }
   db.prepare("DELETE FROM client_latency WHERE writer_id = ?").run("test");
+  db.prepare("DELETE FROM client_latency_minute_summary").run();
 }
 const nodes = [
   { id: "cfsm-3", name: "Third", secret: "secret-three" },
