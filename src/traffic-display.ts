@@ -198,6 +198,8 @@ export function trafficRecalibrationLabel(reason?: string): string {
       return '上报缺少累计计数或启动时间'
     case 'overflow':
       return '累计字节超出安全整数范围'
+    case 'concurrent_activation':
+      return '基线激活期间收到并发上报'
     case 'period_ended':
       return '已跨账期或基线已过期'
     default:

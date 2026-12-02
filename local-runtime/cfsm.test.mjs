@@ -295,8 +295,8 @@ assert.equal(cfsm1Traffic.estimated_used_bytes, 5_650_000_000);
 
 // Out-of-order & duplicate transitions never subtract or double-count
 const activeRow = db.prepare("SELECT * FROM cfsm_traffic_state WHERE node_id='cfsm-1'").get();
-assert.equal(advanceTrafficState(activeRow, { net_rx: "1", net_tx: "1", boot_time: String(bootMs) }, activeRow.last_received_ms).kind, "noop");
-assert.equal(advanceTrafficState(activeRow, { net_rx: "999999999999", net_tx: "999999999999", boot_time: String(bootMs) }, activeRow.last_received_ms - 1000).kind, "noop");
+assert.equal(advanceTrafficState(activeRow, { net_rx: rx2.toString(), net_tx: tx2.toString(), boot_time: String(bootMs) }, activeRow.last_received_ms).kind, "noop");
+assert.equal(advanceTrafficState(activeRow, { net_rx: "1", net_tx: "1", boot_time: String(bootMs) }, activeRow.last_received_ms - 1000).kind, "noop");
 
 // Counter regression (without reboot) freezes accumulation and marks recalibrate
 const regressed = advanceTrafficState(activeRow, { net_rx: "167707", net_tx: "104458", boot_time: String(bootMs) }, activeRow.last_received_ms + 60_000);
@@ -356,6 +356,217 @@ assert.equal((await recalibrated.json()).baseline_revision, 2);
 // Delete baseline reverts node cleanly
 assert.equal((await baselineReq("DELETE", "/api/cfsm/traffic-baseline?node_id=cfsm-1")).status, 200);
 assert.equal((await (await cfsmNodes(trafficEnv)).json()).servers.find(s => s.cfsm_id === "cfsm-1").cfsm_traffic, undefined);
+
+// Concurrent interleaved regression tests (non-sequential async interleaving)
+function hookableDb(onQuery) {
+  return {
+    prepare(sql) {
+      let params = [];
+      return {
+        bind(...args) { params = args; return this; },
+        async run() { await onQuery?.("run", sql, params); const r = db.prepare(sql).run(...params); return { meta: { changes: Number(r.changes) } }; },
+        async first() { await onQuery?.("first", sql, params); return db.prepare(sql).get(...params); },
+        async all() { await onQuery?.("all", sql, params); return { results: db.prepare(sql).all(...params) }; },
+      };
+    },
+  };
+}
+const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; };
+
+// 1. Concurrent counter reset during baseline activation (between replay and insert) -> 409 + fenced recalibrate
+{
+  db.prepare("DELETE FROM cfsm_traffic_state WHERE node_id='cfsm-1'").run();
+  db.prepare("DELETE FROM cfsm_samples WHERE node_id='cfsm-1' AND minute >= ?").run(min0);
+  db.prepare("INSERT INTO cfsm_samples VALUES (?,?,?,?)").run("cfsm-1", min0, min0 * 60000 + 5000, JSON.stringify({ net_rx: rx0.toString(), net_tx: tx0.toString(), boot_time: String(bootMs) }));
+  db.prepare("INSERT INTO cfsm_samples VALUES (?,?,?,?)").run("cfsm-1", min1, min1 * 60000 + 5000, JSON.stringify({ net_rx: rx1.toString(), net_tx: tx1.toString(), boot_time: String(bootMs) }));
+  const hitInsert = deferred();
+  const releaseInsert = deferred();
+  const hooked = hookableDb(async (op, sql) => {
+    if (op === "run" && sql.includes("INSERT INTO cfsm_traffic_state")) {
+      hitInsert.resolve();
+      await releaseInsert.promise;
+    }
+  });
+  const actPromise = cfsmTrafficBaseline(new Request("https://probe.test/api/cfsm/traffic-baseline", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${trafficToken}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ node_id: "cfsm-1", used_bytes: 5_000_000_000, total_bytes: 100_000_000_000, observed_at: observedAt, valid_until: validUntil }),
+  }), { ...trafficEnv, CLIENT_LATENCY_DB: hooked });
+  await hitInsert.promise;
+  // Interleave a counter-reset report before activation commits
+  assert.equal((await cfsmReport(new Request("https://example.test/api/cfsm/report", {
+    method: "POST",
+    body: JSON.stringify({ id: "cfsm-1", secret: "secret-one", metrics: { net_rx: "50", net_tx: "50", boot_time: String(bootMs) } }),
+  }), trafficEnv)).status, 200);
+  releaseInsert.resolve();
+  const actRes = await actPromise;
+  assert.equal(actRes.status, 409);
+  assert.equal((await actRes.json()).error, "concurrent_report_during_activation");
+  const fenced = (await (await baselineReq("GET", "/api/cfsm/traffic-baseline?node_id=cfsm-1")).json()).baseline;
+  assert.equal(fenced.status, "recalibrate");
+  assert.equal(fenced.reason, "concurrent_activation");
+  // Subsequent recovered report must NOT resume accumulation on the fenced baseline
+  assert.equal((await cfsmReport(new Request("https://example.test/api/cfsm/report", {
+    method: "POST",
+    body: JSON.stringify({ id: "cfsm-1", secret: "secret-one", metrics: { net_rx: (rx1 + 9_000_000n).toString(), net_tx: (tx1 + 9_000_000n).toString(), boot_time: String(bootMs) } }),
+  }), trafficEnv)).status, 200);
+  assert.equal((await (await baselineReq("GET", "/api/cfsm/traffic-baseline?node_id=cfsm-1")).json()).baseline.status, "recalibrate");
+}
+
+// 2. Concurrent missing-counter report during baseline activation -> 409 + fenced recalibrate
+{
+  db.prepare("DELETE FROM cfsm_traffic_state WHERE node_id='cfsm-1'").run();
+  const hitInsert = deferred();
+  const releaseInsert = deferred();
+  const hooked = hookableDb(async (op, sql) => {
+    if (op === "run" && sql.includes("INSERT INTO cfsm_traffic_state")) {
+      hitInsert.resolve();
+      await releaseInsert.promise;
+    }
+  });
+  const actPromise = cfsmTrafficBaseline(new Request("https://probe.test/api/cfsm/traffic-baseline", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${trafficToken}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ node_id: "cfsm-1", used_bytes: 5_000_000_000, total_bytes: 100_000_000_000, observed_at: observedAt, valid_until: validUntil }),
+  }), { ...trafficEnv, CLIENT_LATENCY_DB: hooked });
+  await hitInsert.promise;
+  assert.equal((await cfsmReport(new Request("https://example.test/api/cfsm/report", {
+    method: "POST",
+    body: JSON.stringify({ id: "cfsm-1", secret: "secret-one", metrics: { cpu: "22" } }),
+  }), trafficEnv)).status, 200);
+  releaseInsert.resolve();
+  assert.equal((await actPromise).status, 409);
+  assert.equal((await (await baselineReq("GET", "/api/cfsm/traffic-baseline?node_id=cfsm-1")).json()).baseline.status, "recalibrate");
+}
+
+// 3. Same-minute overwrite (reset + recovery in same minute) during activation -> 409 + fenced
+{
+  db.prepare("DELETE FROM cfsm_traffic_state WHERE node_id='cfsm-1'").run();
+  const sameMinNow = Date.now();
+  const sameMin = Math.floor(sameMinNow / 60000);
+  db.prepare("DELETE FROM cfsm_samples WHERE node_id='cfsm-1' AND minute >= ?").run(sameMin - 2);
+  db.prepare("INSERT INTO cfsm_samples VALUES (?,?,?,?)").run("cfsm-1", sameMin, sameMinNow - 5000, JSON.stringify({ net_rx: rx0.toString(), net_tx: tx0.toString(), boot_time: String(bootMs) }));
+  const hitInsert = deferred();
+  const releaseInsert = deferred();
+  const hooked = hookableDb(async (op, sql) => {
+    if (op === "run" && sql.includes("INSERT INTO cfsm_traffic_state")) {
+      hitInsert.resolve();
+      await releaseInsert.promise;
+    }
+  });
+  const actPromise = cfsmTrafficBaseline(new Request("https://probe.test/api/cfsm/traffic-baseline", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${trafficToken}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ node_id: "cfsm-1", used_bytes: 5_000_000_000, total_bytes: 100_000_000_000, observed_at: new Date(sameMinNow - 4000).toISOString(), valid_until: validUntil }),
+  }), { ...trafficEnv, CLIENT_LATENCY_DB: hooked });
+  await hitInsert.promise;
+  // Two reports overwrite the exact same minute row in cfsm_samples: reset then higher counters
+  db.prepare("INSERT OR REPLACE INTO cfsm_samples VALUES (?,?,?,?)").run("cfsm-1", sameMin, sameMinNow - 2000, JSON.stringify({ net_rx: "10", net_tx: "10", boot_time: String(bootMs) }));
+  db.prepare("INSERT OR REPLACE INTO cfsm_samples VALUES (?,?,?,?)").run("cfsm-1", sameMin, sameMinNow - 1000, JSON.stringify({ net_rx: (rx0 + 1000n).toString(), net_tx: (tx0 + 1000n).toString(), boot_time: String(bootMs) }));
+  releaseInsert.resolve();
+  const res = await actPromise;
+  assert.equal(res.status, 409);
+  assert.equal((await (await baselineReq("GET", "/api/cfsm/traffic-baseline?node_id=cfsm-1")).json()).baseline.status, "recalibrate");
+}
+
+// 4. Concurrent counter reset modifies an existing active baseline before CAS update -> 409 preserves reset
+{
+  db.prepare("DELETE FROM cfsm_traffic_state WHERE node_id='cfsm-1'").run();
+  const baseT = Date.now() - 10_000;
+  db.prepare("DELETE FROM cfsm_samples WHERE node_id='cfsm-1' AND minute >= ?").run(Math.floor(baseT / 60000) - 2);
+  assert.equal((await baselineReq("POST", "/api/cfsm/traffic-baseline", {
+    node_id: "cfsm-1", used_bytes: 1_000_000, total_bytes: 100_000_000_000,
+    observed_at: new Date(baseT).toISOString(), valid_until: validUntil,
+    baseline_rx: "1000", baseline_tx: "1000", baseline_boot_ms: bootMs,
+  })).status, 200);
+  const hitUpdate = deferred();
+  const releaseUpdate = deferred();
+  const hooked = hookableDb(async (op, sql) => {
+    if (op === "run" && sql.includes("UPDATE cfsm_traffic_state SET") && sql.includes("WHERE node_id=? AND baseline_revision=?")) {
+      hitUpdate.resolve();
+      await releaseUpdate.promise;
+    }
+  });
+  const recalPromise = cfsmTrafficBaseline(new Request("https://probe.test/api/cfsm/traffic-baseline", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${trafficToken}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      node_id: "cfsm-1", used_bytes: 2_000_000, total_bytes: 100_000_000_000,
+      observed_at: new Date(baseT + 1000).toISOString(), valid_until: validUntil,
+      baseline_rx: "2000", baseline_tx: "2000", baseline_boot_ms: bootMs,
+    }),
+  }), { ...trafficEnv, CLIENT_LATENCY_DB: hooked });
+  await hitUpdate.promise;
+  assert.equal((await cfsmReport(new Request("https://example.test/api/cfsm/report", {
+    method: "POST",
+    body: JSON.stringify({ id: "cfsm-1", secret: "secret-one", metrics: { net_rx: "500", net_tx: "500", boot_time: String(bootMs) } }),
+  }), trafficEnv)).status, 200);
+  releaseUpdate.resolve();
+  const recalRes = await recalPromise;
+  assert.equal(recalRes.status, 409);
+  assert.equal((await recalRes.json()).error, "concurrent_traffic_update");
+  const preserved = (await (await baselineReq("GET", "/api/cfsm/traffic-baseline?node_id=cfsm-1")).json()).baseline;
+  assert.equal(preserved.status, "recalibrate");
+  assert.equal(preserved.reason, "counter_reset");
+}
+
+// 5. Concurrent updateTrafficOnReport CAS race & retry (both commit orderings, zero double-count / loss)
+{
+  const { updateTrafficOnReport } = await import("../worker/cfsm-traffic.ts");
+  // Order A: fast (T+2s, +200) commits first; slow (T+1s, +80) loses CAS, retries, sees T+1s <= T+2s -> noop
+  db.prepare("DELETE FROM cfsm_traffic_state WHERE node_id='cfsm-1'").run();
+  const t0 = Date.now() - 10_000;
+  db.prepare("DELETE FROM cfsm_samples WHERE node_id='cfsm-1' AND minute >= ?").run(Math.floor(t0 / 60000) - 2);
+  assert.equal((await baselineReq("POST", "/api/cfsm/traffic-baseline", {
+    node_id: "cfsm-1", used_bytes: 1000, total_bytes: 100_000_000_000,
+    observed_at: new Date(t0).toISOString(), valid_until: validUntil,
+    baseline_rx: "1000", baseline_tx: "1000", baseline_boot_ms: bootMs,
+  })).status, 200);
+  const hitSlowUpdate = deferred();
+  const releaseSlowUpdate = deferred();
+  let slowPaused = false;
+  const slowDb = hookableDb(async (op, sql) => {
+    if (!slowPaused && op === "run" && sql.includes("UPDATE cfsm_traffic_state") && sql.includes("baseline_revision = ? AND last_received_ms = ?")) {
+      slowPaused = true;
+      hitSlowUpdate.resolve();
+      await releaseSlowUpdate.promise;
+    }
+  });
+  const slowCall = updateTrafficOnReport(slowDb, "cfsm-1", { net_rx: "1080", net_tx: "1000", boot_time: String(bootMs) }, t0 + 1000);
+  await hitSlowUpdate.promise;
+  await updateTrafficOnReport(d1, "cfsm-1", { net_rx: "1200", net_tx: "1000", boot_time: String(bootMs) }, t0 + 2000);
+  releaseSlowUpdate.resolve();
+  await slowCall;
+  let raced = (await (await baselineReq("GET", "/api/cfsm/traffic-baseline?node_id=cfsm-1")).json()).baseline;
+  assert.equal(raced.accumulated_rx, 200);
+  assert.equal(raced.estimated_used_bytes, 1200);
+
+  // Order B: slow (T+1s, +80) commits first; fast (T+2s, +200) loses CAS, retries from T+1s, adds remaining +120
+  db.prepare("DELETE FROM cfsm_traffic_state WHERE node_id='cfsm-1'").run();
+  assert.equal((await baselineReq("POST", "/api/cfsm/traffic-baseline", {
+    node_id: "cfsm-1", used_bytes: 1000, total_bytes: 100_000_000_000,
+    observed_at: new Date(t0).toISOString(), valid_until: validUntil,
+    baseline_rx: "1000", baseline_tx: "1000", baseline_boot_ms: bootMs,
+  })).status, 200);
+  const hitFastUpdate = deferred();
+  const releaseFastUpdate = deferred();
+  let fastPaused = false;
+  const fastDb = hookableDb(async (op, sql) => {
+    if (!fastPaused && op === "run" && sql.includes("UPDATE cfsm_traffic_state") && sql.includes("baseline_revision = ? AND last_received_ms = ?")) {
+      fastPaused = true;
+      hitFastUpdate.resolve();
+      await releaseFastUpdate.promise;
+    }
+  });
+  const fastCall = updateTrafficOnReport(fastDb, "cfsm-1", { net_rx: "1200", net_tx: "1000", boot_time: String(bootMs) }, t0 + 2000);
+  await hitFastUpdate.promise;
+  await updateTrafficOnReport(d1, "cfsm-1", { net_rx: "1080", net_tx: "1000", boot_time: String(bootMs) }, t0 + 1000);
+  releaseFastUpdate.resolve();
+  await fastCall;
+  raced = (await (await baselineReq("GET", "/api/cfsm/traffic-baseline?node_id=cfsm-1")).json()).baseline;
+  assert.equal(raced.accumulated_rx, 200);
+  assert.equal(raced.estimated_used_bytes, 1200);
+}
 
 db.close();
 console.log("PASS cfsm migration, protocol, authentication and history");

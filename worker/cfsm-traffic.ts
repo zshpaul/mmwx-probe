@@ -113,7 +113,7 @@ export function advanceTrafficState(
   now: number,
 ): { kind: "noop" } | { kind: "update"; next: CfsmTrafficStateRow } {
   if (state.status !== "active") return { kind: "noop" };
-  if (now <= state.last_received_ms || now < state.baseline_at_ms) return { kind: "noop" };
+  if (now < state.last_received_ms || now < state.baseline_at_ms) return { kind: "noop" };
   if (now >= state.valid_until_ms) {
     return { kind: "update", next: freezeState(state, "expired", "period_ended", now) };
   }
@@ -136,6 +136,9 @@ export function advanceTrafficState(
 
   const prevRx = BigInt(state.last_rx);
   const prevTx = BigInt(state.last_tx);
+  if (now === state.last_received_ms && rx === prevRx && tx === prevTx) {
+    return { kind: "noop" };
+  }
   if (rx < prevRx || tx < prevTx) {
     return { kind: "update", next: freezeState(state, "recalibrate", "counter_reset", now) };
   }
@@ -302,6 +305,14 @@ async function findClosestAnchor(
   return best ? { ok: true, ...best } : { ok: false, nearestAt };
 }
 
+const sameSample = (left: SampleRow | null, right: SampleRow | null): boolean =>
+  left === right || (!!left && !!right && left.minute === right.minute && left.received_ms === right.received_ms && left.metrics === right.metrics);
+
+async function latestSample(db: D1Database, nodeId: string): Promise<SampleRow | null> {
+  return (await db.prepare("SELECT minute, received_ms, metrics FROM cfsm_samples WHERE node_id = ? ORDER BY minute DESC LIMIT 1")
+    .bind(nodeId).first<SampleRow>()) ?? null;
+}
+
 /**
  * Manage per-node CFSM traffic baselines independently of `CFSM_NODES` secrets.
  * Requires `CFSM_TRAFFIC_TOKEN` Bearer auth over HTTPS; anonymous writes are always rejected.
@@ -370,6 +381,14 @@ export async function handleTrafficBaseline(
   const hasTx = input.baseline_tx !== undefined;
   if (hasRx !== hasTx) return json({ error: "baseline_rx and baseline_tx must be paired" }, 400);
 
+  // Capture both state and latest sample before anchor lookup / replay so any
+  // concurrent report (including same-minute overwrites) is detected atomically.
+  const [existing, preSample] = await Promise.all([
+    db.prepare("SELECT * FROM cfsm_traffic_state WHERE node_id = ?").bind(nodeId).first<CfsmTrafficStateRow>(),
+    latestSample(db, nodeId),
+  ]);
+  const revision = (existing?.baseline_revision ?? 0) + 1;
+
   let anchorRx: bigint;
   let anchorTx: bigint;
   let anchorReceivedMs: number;
@@ -405,10 +424,6 @@ export async function handleTrafficBaseline(
     replayStartMinute = anchor.minute;
   }
 
-  const existing = await db.prepare("SELECT baseline_revision FROM cfsm_traffic_state WHERE node_id = ?")
-    .bind(nodeId).first<{ baseline_revision: number }>();
-  const revision = (existing?.baseline_revision ?? 0) + 1;
-
   let state: CfsmTrafficStateRow = {
     node_id: nodeId,
     baseline_revision: revision,
@@ -430,7 +445,7 @@ export async function handleTrafficBaseline(
     updated_ms: now,
   };
 
-  const endMinute = Math.floor(now / 60000);
+  const endMinute = preSample ? Math.max(Math.floor(now / 60000), preSample.minute) : Math.floor(now / 60000);
   if (endMinute >= replayStartMinute) {
     const later = await db.prepare(
       "SELECT minute, received_ms, metrics FROM cfsm_samples WHERE node_id = ? AND minute >= ? AND minute <= ? ORDER BY minute ASC LIMIT ?",
@@ -455,50 +470,78 @@ export async function handleTrafficBaseline(
     }
   }
 
-  await db.prepare(
-    `INSERT INTO cfsm_traffic_state (
-      node_id, baseline_revision, baseline_used_bytes, total_bytes, unit_base, baseline_at_ms, valid_until_ms,
-      baseline_rx, baseline_tx, status, reason, last_received_ms, last_boot_ms, last_rx, last_tx,
-      accumulated_rx, accumulated_tx, updated_ms
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(node_id) DO UPDATE SET
-      baseline_revision=excluded.baseline_revision,
-      baseline_used_bytes=excluded.baseline_used_bytes,
-      total_bytes=excluded.total_bytes,
-      unit_base=excluded.unit_base,
-      baseline_at_ms=excluded.baseline_at_ms,
-      valid_until_ms=excluded.valid_until_ms,
-      baseline_rx=excluded.baseline_rx,
-      baseline_tx=excluded.baseline_tx,
-      status=excluded.status,
-      reason=excluded.reason,
-      last_received_ms=excluded.last_received_ms,
-      last_boot_ms=excluded.last_boot_ms,
-      last_rx=excluded.last_rx,
-      last_tx=excluded.last_tx,
-      accumulated_rx=excluded.accumulated_rx,
-      accumulated_tx=excluded.accumulated_tx,
-      updated_ms=excluded.updated_ms`,
-  ).bind(
-    state.node_id,
-    state.baseline_revision,
-    state.baseline_used_bytes,
-    state.total_bytes,
-    state.unit_base,
-    state.baseline_at_ms,
-    state.valid_until_ms,
-    state.baseline_rx,
-    state.baseline_tx,
-    state.status,
-    state.reason,
-    state.last_received_ms,
-    state.last_boot_ms,
-    state.last_rx,
-    state.last_tx,
-    state.accumulated_rx,
-    state.accumulated_tx,
-    state.updated_ms,
-  ).run();
+  const writeResult = existing
+    ? await db.prepare(
+        `UPDATE cfsm_traffic_state SET
+          baseline_revision=?, baseline_used_bytes=?, total_bytes=?, unit_base=?, baseline_at_ms=?, valid_until_ms=?,
+          baseline_rx=?, baseline_tx=?, status=?, reason=?, last_received_ms=?, last_boot_ms=?, last_rx=?, last_tx=?,
+          accumulated_rx=?, accumulated_tx=?, updated_ms=?
+        WHERE node_id=? AND baseline_revision=? AND last_received_ms=? AND updated_ms=? AND status=?`,
+      ).bind(
+        state.baseline_revision,
+        state.baseline_used_bytes,
+        state.total_bytes,
+        state.unit_base,
+        state.baseline_at_ms,
+        state.valid_until_ms,
+        state.baseline_rx,
+        state.baseline_tx,
+        state.status,
+        state.reason,
+        state.last_received_ms,
+        state.last_boot_ms,
+        state.last_rx,
+        state.last_tx,
+        state.accumulated_rx,
+        state.accumulated_tx,
+        state.updated_ms,
+        nodeId,
+        existing.baseline_revision,
+        existing.last_received_ms,
+        existing.updated_ms,
+        existing.status,
+      ).run() as D1RunResult
+    : await db.prepare(
+        `INSERT INTO cfsm_traffic_state (
+          node_id, baseline_revision, baseline_used_bytes, total_bytes, unit_base, baseline_at_ms, valid_until_ms,
+          baseline_rx, baseline_tx, status, reason, last_received_ms, last_boot_ms, last_rx, last_tx,
+          accumulated_rx, accumulated_tx, updated_ms
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(node_id) DO NOTHING`,
+      ).bind(
+        state.node_id,
+        state.baseline_revision,
+        state.baseline_used_bytes,
+        state.total_bytes,
+        state.unit_base,
+        state.baseline_at_ms,
+        state.valid_until_ms,
+        state.baseline_rx,
+        state.baseline_tx,
+        state.status,
+        state.reason,
+        state.last_received_ms,
+        state.last_boot_ms,
+        state.last_rx,
+        state.last_tx,
+        state.accumulated_rx,
+        state.accumulated_tx,
+        state.updated_ms,
+      ).run() as D1RunResult;
+
+  if (writeResult?.meta && writeResult.meta.changes !== 1) {
+    return json({ error: "concurrent_traffic_update" }, 409);
+  }
+
+  const postSample = await latestSample(db, nodeId);
+  if (!sameSample(preSample, postSample)) {
+    // Fence the newly installed revision fail-closed so an intervening report
+    // (including a same-minute reset/missing-counter overwrite) is never skipped.
+    await db.prepare(
+      "UPDATE cfsm_traffic_state SET status = 'recalibrate', reason = 'concurrent_activation', updated_ms = ? WHERE node_id = ? AND baseline_revision = ?",
+    ).bind(Date.now(), nodeId, state.baseline_revision).run();
+    return json({ error: "concurrent_report_during_activation" }, 409);
+  }
 
   return json({
     node_id: nodeId,
