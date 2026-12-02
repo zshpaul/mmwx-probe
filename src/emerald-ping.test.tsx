@@ -35,13 +35,13 @@ check(cfsmWithLegacyTargets.includes("20ms") && !cfsmWithLegacyTargets.includes(
 check(!cfsmMarkup.includes("加载中") && cfsmMarkup.includes("ping-sample missing"), "CFSM history slots must remain missing without a request");
 check(!shouldPrefetchPingHistory(cfsm, false) && !shouldPrefetchPingHistory(cfsm, true), "CFSM cards must not prefetch");
 for (const id of ["cfsm-1", "cfsm-2"]) {
-  const dialog = renderToStaticMarkup(<PingHistory server={{...cfsm, cfsm_id:id}} index={0} dialog />);
+  const dialog = renderToStaticMarkup(<PingHistory server={{...cfsm, cfsm_id:id}} index={0} />);
   for (const range of ["1H", "6H", "12H", "24H"]) check(dialog.includes(`>${range}</button>`), `Missing ${range}`);
   check(!dialog.includes(">7D</button>") && !dialog.includes(">30D</button>"), "CFSM dialog must not offer long ranges");
   check(!dialog.includes("三网结果为 Agent") && dialog.includes("丢包率") && dialog.includes("并非 IP 层丢包率"), "CFSM dialog must explain its label concisely");
 }
 const detail = renderToStaticMarkup(<PingHistory server={cfsm} index={0} showRoutes />);
-check(detail.includes(">7D</button>") && detail.includes(">30D</button>") && detail.includes("三网结果为 Agent"), "Detail history remains unchanged");
+check(!detail.includes(">7D</button>") && !detail.includes(">30D</button>") && !detail.includes("三网结果为 Agent"), "CFSM detail ping history must match the dialog");
 check(cfsmMarkup.includes("丢包率") && cfsmMarkup.includes("并非 IP 层丢包率"), "CFSM card label must explain probe failure semantics");
 const summaryNode: ProbeServer = { ...cfsm, last_seen: "2026-12-02T02:00:00Z", ping_summary: [Array.from({length:60}, (_, i) => i === 59 ? [100, 0] : [-1, -1]), Array.from({length:60}, (_, i) => i === 59 ? [-1, 100] : [-1, -1])] };
 const summaryMarkup = renderToStaticMarkup(<EmeraldPingSummary server={summaryNode} onOpen={() => {}} />);
