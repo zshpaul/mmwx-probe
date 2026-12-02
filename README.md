@@ -1,5 +1,7 @@
 # MMWX Probe
 
+客户端 BWH-US 与 DMIT-US 的一小时色条依赖 `migrations/0008_client_latency_minute_summary.sql`；部署此版本 Worker 前须先应用该迁移。迁移不回填旧样本，色条从迁移后新上报逐步积累。每次有效新样本额外更新一条分钟汇总（索引写入另计），每次首页摘要最多读取两组各 60 条汇总；区间为最近 60 个完整分钟，最多落后一分钟。
+
 ## 可选的 cfsm-agent 接入
 
 接收协议固定为官方 `huilang-me/cfsm-agent` v1.1.4，提交 `4645cca395a96061e1a979c970507fce12053123`。本仓库不会自动安装、配置或部署 Agent。部署此版本 Worker 前必须先对 `CLIENT_LATENCY_DB` 按顺序应用 `migrations/0005_cfsm_samples.sql`、`migrations/0006_cfsm_ping_summary.sql` 和 `migrations/0007_cfsm_traffic.sql`；已有 0005/0006 的安装只需先应用后续迁移。旧版 Worker 可以与新增空表共存，回滚代码时保留该表。迁移后设置 Worker secret `CFSM_NODES`，其值是有序 JSON 数组。下面仅为登记格式，所有密钥均为占位值：

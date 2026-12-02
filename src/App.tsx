@@ -84,7 +84,7 @@ export function ServerCard({ server, group, quota, rate, index, now, tri, onPing
 }
 export function configuredClientGroup(config: { id: string; alias: string }, sampleGroup?: ClientGroup, quota?: ClientQuota, observedAt?: string): ClientGroup | undefined {
   if (!sampleGroup && !quota && !observedAt) return undefined;
-  return { id: config.id, alias: config.alias, samples: sampleGroup?.samples ?? [] };
+  return { id: config.id, alias: config.alias, samples: sampleGroup?.samples ?? [], buckets: sampleGroup?.buckets };
 }
 type ConfiguredSnapshot = { quota?: ClientQuota; rate?: ClientRate; presence: RatePresence };
 export function availableConfiguredGroups(configs: ReadonlyArray<{ id: string; alias: string; quotaMode: QuotaMode; quotaEnabled?: boolean }>, samples: ClientGroup[], snapshots: Record<string, ConfiguredSnapshot>) {

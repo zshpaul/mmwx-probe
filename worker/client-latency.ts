@@ -81,6 +81,7 @@ export async function clientLatency(request: Request, env: LatencyEnv): Promise<
       return json({ version: 1, samples, next_after, has_more: results.length === limit });
     }
     if (url.searchParams.get("summary") === "1") {
+      const now = Date.now();
       const { results } = await db.prepare(`WITH RECURSIVE groups(group_id) AS (
         SELECT MIN(group_id) FROM client_latency
         UNION ALL SELECT (SELECT MIN(group_id) FROM client_latency WHERE group_id > groups.group_id)
@@ -90,7 +91,22 @@ export async function clientLatency(request: Request, env: LatencyEnv): Promise<
           SELECT rowid FROM client_latency WHERE group_id = groups.group_id AND measured_ms >= ?
           ORDER BY measured_ms DESC, rowid DESC LIMIT 10
         ) ORDER BY sample.measured_ms ASC, sample.rowid ASC`).bind(cutoff).all();
-      return json({ version: 1, samples: results });
+      const groups = ["8a0929c0a3e3ad68ff8be667470b45ca", "f2f12d63d35852638ee68073d60e2028"];
+      const endMinute = Math.floor(now / 60000);
+      const { results: minuteRows } = await db.prepare(`SELECT group_id, minute, latency_sum, ok_count, failed_count FROM client_latency_minute_summary
+        WHERE group_id IN (?, ?) AND minute >= ? AND minute < ? ORDER BY group_id, minute`)
+        .bind(...groups, endMinute - 60, endMinute).all<{ group_id: string; minute: number; latency_sum: number; ok_count: number; failed_count: number }>();
+      const buckets: Record<string, { start_ms: number; latency_ms: number | null; failure_pct: number | null }[]> = {};
+      for (const id of groups) {
+        buckets[id] = Array.from({ length: 10 }, (_, slot) => {
+          const start = endMinute - 60 + slot * 6;
+          const rows = minuteRows.filter(row => row.group_id === id && row.minute >= start && row.minute < start + 6);
+          const ok = rows.reduce((n, row) => n + row.ok_count, 0), failed = rows.reduce((n, row) => n + row.failed_count, 0);
+          const sum = rows.reduce((n, row) => n + row.latency_sum, 0);
+          return { start_ms: start * 60000, latency_ms: ok ? sum / ok : null, failure_pct: ok + failed ? 100 * failed / (ok + failed) : null };
+        });
+      }
+      return json({ version: 1, samples: results, buckets });
     }
     if (url.searchParams.get("paged") === "1") {
       const cursor = url.searchParams.get("cursor");
@@ -149,6 +165,7 @@ export async function clientLatency(request: Request, env: LatencyEnv): Promise<
   if (new Set(samples.map(s => s.id)).size !== samples.length) return json({ error: "duplicate id in batch" }, 400);
   const statements = [
     db.prepare("DELETE FROM client_latency WHERE measured_ms < ?").bind(now - retentionMs),
+    db.prepare("DELETE FROM client_latency_minute_summary WHERE minute < ?").bind(Math.floor(now / 60000) - 60),
     ...samples.map(s => db.prepare(`INSERT INTO client_latency (writer_id, id, group_id, group_alias, measured_at, measured_ms, observed_at, node, status, delay_ms, segment)
       VALUES ('default', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(writer_id, id) DO UPDATE SET id = CASE WHEN
