@@ -63,9 +63,7 @@ export function ServerList({ nodes, tri, onPing, clients = [], onClientPing, now
       <button className="table-ping" aria-label={`${server.name || "节点"} 三网延迟`} onClick={() => onPing(index)}><EmeraldPingSummary server={server} index={index} tri={tri} onOpen={() => onPing(index)} compact /></button>
     </div>)}
     {clients.map(({ group, presence, quota, quotaMode, rate }) => {
-      const quotaTime = quota ? Date.parse(quota.updated_at) : NaN;
-      const freshQuota = Number.isFinite(quotaTime) && quotaTime <= now && now - quotaTime <= 60_000 ? quota : undefined;
-      const usage = quotaUsage(freshQuota, quotaMode);
+      const usage = quotaUsage(quota, quotaMode);
       const health = clientHealth(group.samples, now);
       const latency = health.fresh && health.latest?.status === "ok" ? health.latest.delay_ms : undefined;
       const rateTime = rate ? Date.parse(rate.observed_at) : NaN;
@@ -76,7 +74,7 @@ export function ServerList({ nodes, tri, onPing, clients = [], onClientPing, now
         <span className="column-os" />
         <span className="column-name"><strong>{group.alias}</strong><small>客户端代理 · {state}</small></span>
         <Metric label="CPU" /><Metric label="内存" /><Metric label="硬盘" />
-        <Metric label="流量" value={ratio(usage.used, usage.total)} title={freshQuota ? `订阅缓存：${bytes(usage.used)} / ${bytes(usage.total)}；更新 ${freshQuota.updated_at}` : "订阅流量暂无新鲜数据"} />
+        <Metric label="流量" value={ratio(usage.used, usage.total)} title={quota ? `订阅快照：${bytes(usage.used)} / ${bytes(usage.total)}；更新时间 ${quota.updated_at}，非实时值` : "订阅流量暂无数据"} />
         <span className="table-speed"><span className="upload"><ChevronUp size={12} />{speed(freshRate?.upload_bps)}</span><span className="download"><ChevronDown size={12} />{speed(freshRate?.download_bps)}</span></span>
         <button className="table-ping" aria-label={`查看 ${group.alias} 客户端代理延迟历史`} onClick={() => onClientPing?.(group.id)} title="客户端 URLTest 延迟"><span>代理 {typeof latency === "number" ? `${Math.round(latency)} ms` : health.fresh && health.latest?.status === "failed" ? "失败" : "—"}</span></button>
       </div>;
