@@ -9,6 +9,7 @@ for (const path of ["0001_client_latency.sql", "0002_client_quota.sql", "0003_cl
 db.prepare("INSERT INTO client_latency (writer_id,id,group_id,group_alias,measured_at,measured_ms,observed_at,status,segment) VALUES ('old','1','g','G','t',1,'t','ok','s')").run();
 const before = db.prepare("SELECT * FROM client_latency").get();
 db.exec(readFileSync(resolve("migrations/0005_cfsm_samples.sql"), "utf8"));
+db.exec(readFileSync(resolve("migrations/0006_cfsm_ping_summary.sql"), "utf8"));
 assert.deepEqual(db.prepare("SELECT * FROM client_latency").get(), before);
 const d1 = { prepare(sql) { let params = []; return { bind(...args) { params = args; return this; }, async run() { db.prepare(sql).run(...params); }, async first() { return db.prepare(sql).get(...params); }, async all() { return { results: db.prepare(sql).all(...params) }; } }; } };
 const nodes = [
