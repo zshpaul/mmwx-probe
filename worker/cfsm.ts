@@ -1,4 +1,4 @@
-﻿import { handleTrafficBaseline, readTrafficStates, updateTrafficOnReport, validRenewalTime, type CfsmTrafficEnv } from "./cfsm-traffic";
+﻿import { handleTrafficBaseline, readTrafficStateRow, readTrafficStates, updateTrafficOnReport, validRenewalTime, type CfsmTrafficEnv } from "./cfsm-traffic";
 
 // HTTP report format: cfsm-agent v1.1.4 (4645cca395a96061e1a979c970507fce12053123).
 export interface CfsmEnv extends CfsmTrafficEnv {
@@ -129,8 +129,11 @@ export async function cfsmReport(request: Request, env: CfsmEnv): Promise<Respon
   }
   const now = Date.now();
   const minute = Math.floor(now / 60000);
-  const history = await env.CLIENT_LATENCY_DB.prepare("SELECT minute, received_ms, metrics FROM cfsm_samples WHERE node_id = ? AND minute >= ? AND minute < ? ORDER BY minute")
-    .bind(body.id, minute - 59, minute).all<Row>();
+  const [history, initialTrafficRow] = await Promise.all([
+    env.CLIENT_LATENCY_DB.prepare("SELECT minute, received_ms, metrics FROM cfsm_samples WHERE node_id = ? AND minute >= ? AND minute < ? ORDER BY minute")
+      .bind(body.id, minute - 59, minute).all<Row>(),
+    readTrafficStateRow(env.CLIENT_LATENCY_DB, body.id),
+  ]);
   const keys = ["ct", "cu", "cm", "node_1", "node_2", "node_3"];
   const samples = new Map(history.results.map(row => [row.minute, JSON.parse(row.metrics) as Metrics]));
   samples.set(minute, stored);
@@ -144,7 +147,7 @@ export async function cfsmReport(request: Request, env: CfsmEnv): Promise<Respon
     .bind(body.id, minute, now, JSON.stringify(stored)).run();
   await env.CLIENT_LATENCY_DB.prepare("INSERT INTO cfsm_ping_summary (node_id, received_ms, summary) VALUES (?, ?, ?) ON CONFLICT(node_id) DO UPDATE SET received_ms=excluded.received_ms, summary=excluded.summary WHERE excluded.received_ms >= cfsm_ping_summary.received_ms")
     .bind(body.id, now, JSON.stringify(summary)).run();
-  await updateTrafficOnReport(env.CLIENT_LATENCY_DB, body.id, stored, now);
+  await updateTrafficOnReport(env.CLIENT_LATENCY_DB, body.id, stored, now, initialTrafficRow);
   return response({});
 }
 export function cfsmEnabled(env: CfsmEnv) { return !!env.CLIENT_LATENCY_DB && configFor(env).status === "enabled"; }

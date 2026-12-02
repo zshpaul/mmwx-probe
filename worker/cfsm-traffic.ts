@@ -167,25 +167,99 @@ export function advanceTrafficState(
   };
 }
 
+/** Read the current `cfsm_traffic_state` row for a node, returning `undefined` if migration 0007 is not yet applied. */
+export async function readTrafficStateRow(
+  db: D1Database,
+  nodeId: string,
+): Promise<CfsmTrafficStateRow | null | undefined> {
+  try {
+    return (await db.prepare("SELECT * FROM cfsm_traffic_state WHERE node_id = ?").bind(nodeId).first<CfsmTrafficStateRow>()) ?? null;
+  } catch (error) {
+    if (isMissingTableError(error)) return undefined;
+    throw error;
+  }
+}
+
+async function detectOutOfOrderAnomaly(
+  db: D1Database,
+  row: CfsmTrafficStateRow,
+  metrics: Record<string, unknown>,
+  now: number,
+): Promise<{ status: "recalibrate" | "expired"; reason: string } | undefined> {
+  if (now >= row.valid_until_ms) return { status: "expired", reason: "period_ended" };
+  const rx = parseCounter(metrics.net_rx);
+  const tx = parseCounter(metrics.net_tx);
+  if (rx === undefined || tx === undefined) return { status: "recalibrate", reason: "missing_counters" };
+  const boot = parseBootMs(metrics.boot_time);
+  if (row.last_boot_ms !== null) {
+    if (boot === undefined) return { status: "recalibrate", reason: "missing_boot_time" };
+    if (Math.abs(boot - row.last_boot_ms) > BOOT_JITTER_TOLERANCE_MS) {
+      return { status: "recalibrate", reason: "reboot" };
+    }
+  }
+  if (rx > BigInt(row.last_rx) || tx > BigInt(row.last_tx)) {
+    return { status: "recalibrate", reason: "counter_reset" };
+  }
+  const minute = Math.floor(now / 60000);
+  const prior = await db.prepare(
+    "SELECT minute, received_ms, metrics FROM cfsm_samples WHERE node_id = ? AND minute <= ? ORDER BY minute DESC LIMIT 2",
+  ).bind(row.node_id, minute).all<SampleRow>();
+  for (const sample of prior.results) {
+    if (sample.received_ms >= now || sample.received_ms < row.baseline_at_ms) continue;
+    let parsed: Record<string, unknown>;
+    try { parsed = JSON.parse(sample.metrics) as Record<string, unknown>; } catch { continue; }
+    const prevRx = parseCounter(parsed.net_rx);
+    const prevTx = parseCounter(parsed.net_tx);
+    if (prevRx !== undefined && prevTx !== undefined && (rx < prevRx || tx < prevTx)) {
+      return { status: "recalibrate", reason: "counter_reset" };
+    }
+    const prevBoot = parseBootMs(parsed.boot_time);
+    if (prevBoot !== undefined && boot !== undefined && Math.abs(boot - prevBoot) > BOOT_JITTER_TOLERANCE_MS) {
+      return { status: "recalibrate", reason: "reboot" };
+    }
+    break;
+  }
+  return undefined;
+}
+
 /** Update `cfsm_traffic_state` for a single report using optimistic CAS on `(baseline_revision, last_received_ms)`. */
 export async function updateTrafficOnReport(
   db: D1Database,
   nodeId: string,
   metrics: Record<string, unknown>,
   now: number,
+  initialRow?: CfsmTrafficStateRow | null,
 ): Promise<void> {
-  for (let attempt = 0; attempt < 2; attempt++) {
-    let row: CfsmTrafficStateRow | null;
-    try {
-      row = await db.prepare("SELECT * FROM cfsm_traffic_state WHERE node_id = ?").bind(nodeId).first<CfsmTrafficStateRow>();
-    } catch (error) {
-      if (isMissingTableError(error)) return;
-      throw error;
+  let pendingAnomaly: { status: "recalibrate" | "expired"; reason: string } | undefined;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    let row: CfsmTrafficStateRow | null | undefined;
+    if (attempt === 0 && initialRow !== undefined) {
+      row = initialRow;
+    } else {
+      row = await readTrafficStateRow(db, nodeId);
+      if (row === undefined) return;
     }
-    if (!row || row.status !== "active") return;
+    if (!row || row.status !== "active" || now < row.baseline_at_ms) return;
+
+    if (now < row.last_received_ms) {
+      const anomaly = pendingAnomaly ?? await detectOutOfOrderAnomaly(db, row, metrics, now);
+      if (!anomaly) return;
+      const freezeResult = await db.prepare(
+        `UPDATE cfsm_traffic_state
+         SET status = ?, reason = ?, updated_ms = ?
+         WHERE node_id = ? AND baseline_revision = ? AND status = 'active'`,
+      ).bind(anomaly.status, anomaly.reason, Math.max(now, row.updated_ms), nodeId, row.baseline_revision).run() as D1RunResult;
+      if (!freezeResult?.meta || freezeResult.meta.changes === 1) return;
+      pendingAnomaly = anomaly;
+      continue;
+    }
+
     const step = advanceTrafficState(row, metrics, now);
     if (step.kind === "noop") return;
     const { next } = step;
+    if (next.status !== "active" && next.reason) {
+      pendingAnomaly = { status: next.status, reason: next.reason };
+    }
     const result = await db.prepare(
       `UPDATE cfsm_traffic_state
        SET status = ?, reason = ?, last_received_ms = ?, last_boot_ms = ?, last_rx = ?, last_tx = ?,

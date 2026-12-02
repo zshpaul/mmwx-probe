@@ -568,5 +568,78 @@ const deferred = () => { let resolve; const promise = new Promise(r => { resolve
   assert.equal(raced.estimated_used_bytes, 1200);
 }
 
+// 6. Earlier anomaly report (missing counters / counter reset) completes AFTER a later valid report commits -> preserves recalibrate
+{
+  const { updateTrafficOnReport } = await import("../worker/cfsm-traffic.ts");
+  const t0 = Date.now() - 10_000;
+  // 6a: Missing counters on earlier report A loses CAS to later valid report B -> must transition to recalibrate
+  db.prepare("DELETE FROM cfsm_traffic_state WHERE node_id='cfsm-1'").run();
+  db.prepare("DELETE FROM cfsm_samples WHERE node_id='cfsm-1' AND minute >= ?").run(Math.floor(t0 / 60000) - 2);
+  assert.equal((await baselineReq("POST", "/api/cfsm/traffic-baseline", {
+    node_id: "cfsm-1", used_bytes: 1000, total_bytes: 100_000_000_000,
+    observed_at: new Date(t0).toISOString(), valid_until: validUntil,
+    baseline_rx: "1000", baseline_tx: "1000", baseline_boot_ms: bootMs,
+  })).status, 200);
+  const hitMissingCas = deferred();
+  const releaseMissingCas = deferred();
+  let missingPaused = false;
+  const missingDb = hookableDb(async (op, sql) => {
+    if (!missingPaused && op === "run" && sql.includes("UPDATE cfsm_traffic_state") && sql.includes("baseline_revision = ? AND last_received_ms = ?")) {
+      missingPaused = true;
+      hitMissingCas.resolve();
+      await releaseMissingCas.promise;
+    }
+  });
+  const missingCall = updateTrafficOnReport(missingDb, "cfsm-1", { cpu: "10" }, t0 + 1000);
+  await hitMissingCas.promise;
+  await updateTrafficOnReport(d1, "cfsm-1", { net_rx: "1500", net_tx: "1000", boot_time: String(bootMs) }, t0 + 2000);
+  releaseMissingCas.resolve();
+  await missingCall;
+  const missingState = (await (await baselineReq("GET", "/api/cfsm/traffic-baseline?node_id=cfsm-1")).json()).baseline;
+  assert.equal(missingState.status, "recalibrate");
+  assert.equal(missingState.reason, "missing_counters");
+
+  // 6b: Counter reset on earlier report A (rx=50 < 1000) loses CAS to later report B (rx=1500 > 1000) -> must transition to recalibrate
+  db.prepare("DELETE FROM cfsm_traffic_state WHERE node_id='cfsm-1'").run();
+  assert.equal((await baselineReq("POST", "/api/cfsm/traffic-baseline", {
+    node_id: "cfsm-1", used_bytes: 1000, total_bytes: 100_000_000_000,
+    observed_at: new Date(t0).toISOString(), valid_until: validUntil,
+    baseline_rx: "1000", baseline_tx: "1000", baseline_boot_ms: bootMs,
+  })).status, 200);
+  const hitResetCas = deferred();
+  const releaseResetCas = deferred();
+  let resetPaused = false;
+  const resetDb = hookableDb(async (op, sql) => {
+    if (!resetPaused && op === "run" && sql.includes("UPDATE cfsm_traffic_state") && sql.includes("baseline_revision = ? AND last_received_ms = ?")) {
+      resetPaused = true;
+      hitResetCas.resolve();
+      await releaseResetCas.promise;
+    }
+  });
+  const resetCall = updateTrafficOnReport(resetDb, "cfsm-1", { net_rx: "50", net_tx: "1000", boot_time: String(bootMs) }, t0 + 1000);
+  await hitResetCas.promise;
+  await updateTrafficOnReport(d1, "cfsm-1", { net_rx: "1500", net_tx: "1000", boot_time: String(bootMs) }, t0 + 2000);
+  releaseResetCas.resolve();
+  await resetCall;
+  const resetState = (await (await baselineReq("GET", "/api/cfsm/traffic-baseline?node_id=cfsm-1")).json()).baseline;
+  assert.equal(resetState.status, "recalibrate");
+  assert.equal(resetState.reason, "counter_reset");
+
+  // 6c: Even when B finishes completely before A enters updateTrafficOnReport (with prior T0 sample in cfsm_samples) -> detects reset
+  db.prepare("DELETE FROM cfsm_traffic_state WHERE node_id='cfsm-1'").run();
+  const prevMin = Math.floor(t0 / 60000);
+  db.prepare("INSERT OR REPLACE INTO cfsm_samples VALUES (?,?,?,?)").run("cfsm-1", prevMin, t0, JSON.stringify({ net_rx: "1000", net_tx: "1000", boot_time: String(bootMs) }));
+  assert.equal((await baselineReq("POST", "/api/cfsm/traffic-baseline", {
+    node_id: "cfsm-1", used_bytes: 1000, total_bytes: 100_000_000_000,
+    observed_at: new Date(t0).toISOString(), valid_until: validUntil,
+    baseline_rx: "1000", baseline_tx: "1000", baseline_boot_ms: bootMs,
+  })).status, 200);
+  await updateTrafficOnReport(d1, "cfsm-1", { net_rx: "1500", net_tx: "1000", boot_time: String(bootMs) }, t0 + 70_000);
+  await updateTrafficOnReport(d1, "cfsm-1", { net_rx: "50", net_tx: "1000", boot_time: String(bootMs) }, t0 + 60_000);
+  const lateResetState = (await (await baselineReq("GET", "/api/cfsm/traffic-baseline?node_id=cfsm-1")).json()).baseline;
+  assert.equal(lateResetState.status, "recalibrate");
+  assert.equal(lateResetState.reason, "counter_reset");
+}
+
 db.close();
 console.log("PASS cfsm migration, protocol, authentication and history");
