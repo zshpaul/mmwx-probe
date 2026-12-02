@@ -114,17 +114,16 @@ export function priceCards(server: Partial<ProbeServer>, now: number): PriceCard
   const remaining = Number.isFinite(expiration) ? (expiration - now) / 86400000 : undefined;
   const cards: PriceCard[] = [];
   if (free) cards.push({ label: "节点价格", value: "免费" });
-  else if (hasPrice) cards.push({ label: "节点价格", value: money(price), unit: `${currency}${server.renewal_cycle ? ` / ${cycleNames[server.renewal_cycle]}` : ""}`, title: server.cfsm_price_note });
+  else if (hasPrice) cards.push({ label: "节点价格", value: money(price), unit: `${currency}${server.renewal_cycle ? ` / ${cycleNames[server.renewal_cycle]}` : ""}` });
   if (hasPrice && !free && days) cards.push({ label: "月均支出", value: money(price / days * 30), unit: `${currency} / 月`, title: `按 ${days} 天计费周期折算 30 天月均支出，非实际账单` });
-  if (remaining !== undefined) cards.push({ label: "剩余时间", value: remaining <= 0 ? "已到期" : `${Math.ceil(remaining)}`, unit: remaining > 0 ? "天" : undefined, tone: remaining > 7 ? "positive" : "warning", title: `到期时间（香港时间${server.cfsm_expiry_rule && !server.expires_at && !server.cfsm_next_renewal_at ? "，规则推算" : ""}）：${new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Hong_Kong", dateStyle: "medium", timeStyle: "medium", hour12: false }).format(expiration)}` });
+  if (remaining !== undefined) cards.push({ label: "剩余时间", value: remaining <= 0 ? "已到期" : `${Math.ceil(remaining)}`, unit: remaining > 0 ? "天" : undefined, tone: remaining > 7 ? "positive" : "warning", title: `到期时间（香港时间）：${new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Hong_Kong", dateStyle: "medium", timeStyle: "medium", hour12: false }).format(expiration)}` });
   else if (server.renewal_cycle === "permanent") cards.push({ label: "剩余时间", value: "长期" });
-  if (hasPrice && !free && days && remaining !== undefined) cards.push({ label: "剩余价值", value: money(price * Math.max(0, remaining) / days), unit: currency, title: `按剩余天数 / ${days} 天周期估算${server.cfsm_expiry_rule && !server.expires_at && !server.cfsm_next_renewal_at ? "；到期时间按香港时间规则推算" : ""}，非可退款金额` });
+  if (hasPrice && !free && days && remaining !== undefined) cards.push({ label: "剩余价值", value: money(price * Math.max(0, remaining) / days), unit: currency, title: `按剩余天数 / ${days} 天周期估算，非可退款金额` });
   return cards;
 }
 
 export const detailRanges = ["1h", "6h", "12h", "24h"] as const;
 export type DetailRange = typeof detailRanges[number] | "7d" | "30d";
-export const cfsmDetailRanges: DetailRange[] = [...detailRanges, "7d", "30d"];
 export const requestRange = (range: DetailRange) => range === "12h" ? "24h" : range;
 export type SystemResponse = {
   success?: boolean;
