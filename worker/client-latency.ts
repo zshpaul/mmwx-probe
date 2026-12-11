@@ -70,10 +70,12 @@ export async function clientLatency(request: Request, env: LatencyEnv): Promise<
     if (after !== null) {
       if (group === null || !/^\d+$/.test(after) || !Number.isSafeInteger(Number(after))) return json({ error: "invalid cursor" }, 400);
       // Freeze the upper boundary before reading; writes after it are picked up next time.
-      const watermark = Number((await db.prepare("SELECT COALESCE((SELECT seq FROM sqlite_sequence WHERE name = 'client_latency_sequence'), 0) AS value").all()).results[0]?.value ?? 0);
-      const { results } = await db.prepare(`SELECT seq.seq AS page_seq, sample.group_id, sample.group_alias, sample.node, sample.measured_at, sample.status, sample.delay_ms, sample.segment
-        FROM client_latency_sequence AS seq JOIN client_latency AS sample ON sample.writer_id = seq.writer_id AND sample.id = seq.id
-        WHERE seq.seq > ? AND seq.seq <= ? AND sample.group_id = ? AND sample.measured_ms >= ? ORDER BY seq.seq ASC LIMIT ?`)
+      const watermark = Number((await db.prepare("SELECT COALESCE(MAX(rowid), 0) AS value FROM client_latency").all()).results[0]?.value ?? 0);
+      // Unary + suppresses client_latency_group_time so SQLite scans only the bounded rowid tail.
+      const { results } = await db.prepare(`SELECT rowid AS page_seq, group_id, group_alias, node, measured_at, status, delay_ms, segment
+        FROM client_latency
+        WHERE rowid > ? AND rowid <= ? AND +group_id = ? AND +measured_ms >= ?
+        ORDER BY rowid ASC LIMIT ?`)
         .bind(Number(after), watermark, group, cutoff, limit).all();
       const last = results[results.length - 1] as Record<string, unknown> | undefined;
       const next_after = results.length === limit && last ? Number(last.page_seq) : Math.max(Number(after), watermark);
@@ -112,23 +114,58 @@ export async function clientLatency(request: Request, env: LatencyEnv): Promise<
       const cursor = url.searchParams.get("cursor");
       const parts = cursor === null ? null : cursor.split(".").map(Number);
       if (parts && (parts.length !== 3 || parts.some(n => !Number.isSafeInteger(n) || n < 0) || !/^\d+\.\d+\.\d+$/.test(cursor!))) return json({ error: "invalid cursor" }, 400);
-      const snapshot = parts ? parts[0] : Number((await db.prepare("SELECT COALESCE((SELECT seq FROM sqlite_sequence WHERE name = 'client_latency_sequence'), 0) AS max_rowid").all()).results[0]?.max_rowid ?? 0);
+      const snapshot = parts ? parts[0] : Number((await db.prepare("SELECT COALESCE(MAX(rowid), 0) AS max_rowid FROM client_latency").all()).results[0]?.max_rowid ?? 0);
       const beforeTime = parts ? parts[1] : Number.MAX_SAFE_INTEGER;
       const beforeRow = parts ? parts[2] : Number.MAX_SAFE_INTEGER;
-      const { results } = await db.prepare(`SELECT seq.seq AS page_seq, sample.measured_ms AS page_time, sample.group_id, sample.group_alias, sample.node, sample.measured_at, sample.status, sample.delay_ms, sample.segment
-        FROM client_latency AS sample JOIN client_latency_sequence AS seq ON seq.writer_id = sample.writer_id AND seq.id = sample.id
-        WHERE sample.measured_ms >= ? AND (? IS NULL OR sample.group_id = ?) AND seq.seq <= ?
-        AND (sample.measured_ms < ? OR (sample.measured_ms = ? AND seq.seq < ?))
-        ORDER BY sample.measured_ms DESC, seq.seq DESC LIMIT ?`)
-        .bind(cutoff, group, group, snapshot, beforeTime, beforeTime, beforeRow, limit).all();
+      const { results } = group !== null
+        ? await db.prepare(`SELECT rowid AS page_seq, measured_ms AS page_time, group_id, group_alias, node, measured_at, status, delay_ms, segment
+            FROM client_latency
+            WHERE group_id = ? AND measured_ms >= ? AND measured_ms <= ? AND rowid <= ?
+              AND (measured_ms < ? OR (measured_ms = ? AND rowid < ?))
+            ORDER BY measured_ms DESC, rowid DESC LIMIT ?`)
+            .bind(group, cutoff, beforeTime, snapshot, beforeTime, beforeTime, beforeRow, limit).all()
+        : await db.prepare(`WITH RECURSIVE groups(group_id) AS (
+              SELECT MIN(group_id) FROM client_latency
+              UNION ALL SELECT (SELECT MIN(group_id) FROM client_latency WHERE group_id > groups.group_id)
+                FROM groups WHERE group_id IS NOT NULL
+            ) SELECT sample.rowid AS page_seq, sample.measured_ms AS page_time, sample.group_id, sample.group_alias, sample.node, sample.measured_at, sample.status, sample.delay_ms, sample.segment
+              FROM groups JOIN client_latency AS sample ON sample.rowid IN (
+                SELECT rowid FROM client_latency
+                WHERE group_id = groups.group_id AND measured_ms >= ? AND measured_ms <= ? AND rowid <= ?
+                  AND (measured_ms < ? OR (measured_ms = ? AND rowid < ?))
+                ORDER BY measured_ms DESC, rowid DESC LIMIT ?
+              ) ORDER BY sample.measured_ms DESC, sample.rowid DESC LIMIT ?`)
+            .bind(cutoff, beforeTime, snapshot, beforeTime, beforeTime, beforeRow, limit, limit).all();
       const last = results[results.length - 1] as Record<string, unknown> | undefined;
       const next_cursor = results.length === limit && last ? `${snapshot}.${last.page_time}.${last.page_seq}` : null;
       const samples = results.map(({ page_seq: _seq, page_time: _time, ...sample }) => sample);
       return json({ version: 1, samples, next_cursor, snapshot });
     }
-    const { results } = await db.prepare(
-      "SELECT group_id, group_alias, node, measured_at, status, delay_ms, segment FROM (SELECT group_id, group_alias, node, measured_at, status, delay_ms, segment, measured_ms, id FROM client_latency WHERE measured_ms >= ? AND (? IS NULL OR group_id = ?) ORDER BY measured_ms DESC, id DESC LIMIT ?) ORDER BY measured_ms ASC, id ASC"
-    ).bind(cutoff, group, group, limit).all();
+    const { results } = group !== null
+      ? await db.prepare(
+          `SELECT group_id, group_alias, node, measured_at, status, delay_ms, segment
+           FROM (
+             SELECT group_id, group_alias, node, measured_at, status, delay_ms, segment, measured_ms, rowid
+             FROM client_latency
+             WHERE group_id = ? AND measured_ms >= ?
+             ORDER BY measured_ms DESC, rowid DESC LIMIT ?
+           ) ORDER BY measured_ms ASC, rowid ASC`,
+        ).bind(group, cutoff, limit).all()
+      : await db.prepare(
+          `WITH RECURSIVE groups(group_id) AS (
+             SELECT MIN(group_id) FROM client_latency
+             UNION ALL SELECT (SELECT MIN(group_id) FROM client_latency WHERE group_id > groups.group_id)
+               FROM groups WHERE group_id IS NOT NULL
+           ) SELECT group_id, group_alias, node, measured_at, status, delay_ms, segment
+             FROM (
+               SELECT sample.group_id, sample.group_alias, sample.node, sample.measured_at, sample.status, sample.delay_ms, sample.segment, sample.measured_ms, sample.rowid
+               FROM groups JOIN client_latency AS sample ON sample.rowid IN (
+                 SELECT rowid FROM client_latency
+                 WHERE group_id = groups.group_id AND measured_ms >= ?
+                 ORDER BY measured_ms DESC, rowid DESC LIMIT ?
+               ) ORDER BY sample.measured_ms DESC, sample.rowid DESC LIMIT ?
+             ) ORDER BY measured_ms ASC, rowid ASC`,
+        ).bind(cutoff, limit, limit).all();
     return json({ version: 1, samples: results });
   }
   if (request.method !== "POST") return json({ error: "method not allowed" }, 405);
@@ -163,17 +200,13 @@ export async function clientLatency(request: Request, env: LatencyEnv): Promise<
   if (!payload.samples.every(s => validSample(s, now))) return json({ error: "invalid sample" }, 400);
   const samples = payload.samples as Sample[];
   if (new Set(samples.map(s => s.id)).size !== samples.length) return json({ error: "duplicate id in batch" }, 400);
-  const statements = [
-    db.prepare("DELETE FROM client_latency WHERE measured_ms < ?").bind(now - retentionMs),
-    db.prepare("DELETE FROM client_latency_minute_summary WHERE minute < ?").bind(Math.floor(now / 60000) - 60),
-    ...samples.map(s => db.prepare(`INSERT INTO client_latency (writer_id, id, group_id, group_alias, measured_at, measured_ms, observed_at, node, status, delay_ms, segment)
+  const statements = samples.map(s => db.prepare(`INSERT INTO client_latency (writer_id, id, group_id, group_alias, measured_at, measured_ms, observed_at, node, status, delay_ms, segment)
       VALUES ('default', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(writer_id, id) DO UPDATE SET id = CASE WHEN
         group_id IS excluded.group_id AND group_alias IS excluded.group_alias AND measured_at IS excluded.measured_at
         AND observed_at IS excluded.observed_at AND node IS excluded.node AND status IS excluded.status
         AND delay_ms IS excluded.delay_ms AND segment IS excluded.segment THEN id ELSE NULL END`)
-      .bind(s.id, s.group_id, s.group_alias, s.measured_at, Date.parse(s.measured_at), s.observed_at, s.node, s.status, s.delay_ms, s.segment)),
-  ];
+    .bind(s.id, s.group_id, s.group_alias, s.measured_at, Date.parse(s.measured_at), s.observed_at, s.node, s.status, s.delay_ms, s.segment));
   try {
     await db.batch(statements);
   } catch (error) {

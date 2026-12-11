@@ -50,11 +50,26 @@ const rate = { version: 1, group_id: "synthetic-group", observed_at: new Date().
 const postRate = (value, credential = token) => fetch(rateUrl, { method: "POST", headers: { Authorization: `Bearer ${credential}`, "Content-Type": "application/json" }, body: JSON.stringify(value) });
 const getRate = async () => (await (await fetch(`${rateUrl}?group_id=synthetic-group`)).json());
 try {
-  // Simulate a pre-0008 local installation; startup must upgrade it in place.
+  // Simulate a pre-0009 local installation (with legacy sequence table, triggers, and measured_ms index); startup must upgrade it in place.
   const legacy = new DatabaseSync(join(data, "client-latency.sqlite"));
-  legacy.exec(`CREATE TABLE client_latency (writer_id TEXT NOT NULL, id TEXT NOT NULL, group_id TEXT NOT NULL, group_alias TEXT NOT NULL, measured_at TEXT NOT NULL, measured_ms INTEGER NOT NULL, observed_at TEXT NOT NULL, node TEXT, status TEXT NOT NULL, delay_ms REAL, segment TEXT NOT NULL, PRIMARY KEY(writer_id,id));`);
+  legacy.exec(`CREATE TABLE client_latency (writer_id TEXT NOT NULL, id TEXT NOT NULL, group_id TEXT NOT NULL, group_alias TEXT NOT NULL, measured_at TEXT NOT NULL, measured_ms INTEGER NOT NULL, observed_at TEXT NOT NULL, node TEXT, status TEXT NOT NULL, delay_ms REAL, segment TEXT NOT NULL, PRIMARY KEY(writer_id,id));
+    CREATE INDEX client_latency_measured_ms ON client_latency(measured_ms);
+    CREATE INDEX client_latency_group_time ON client_latency(group_id, measured_ms);
+    CREATE TABLE client_latency_sequence (seq INTEGER PRIMARY KEY AUTOINCREMENT, writer_id TEXT NOT NULL, id TEXT NOT NULL, UNIQUE (writer_id, id));
+    CREATE TRIGGER client_latency_sequence_insert AFTER INSERT ON client_latency BEGIN INSERT INTO client_latency_sequence (writer_id, id) VALUES (NEW.writer_id, NEW.id); END;
+    CREATE TRIGGER client_latency_sequence_delete AFTER DELETE ON client_latency BEGIN DELETE FROM client_latency_sequence WHERE writer_id = OLD.writer_id AND id = OLD.id; END;`);
   legacy.close();
   await start();
+  const upgradedDb = new DatabaseSync(join(data, "client-latency.sqlite"));
+  assert.deepEqual(
+    upgradedDb.prepare("SELECT name FROM sqlite_schema WHERE name IN ('client_latency_sequence', 'client_latency_sequence_insert', 'client_latency_sequence_delete', 'client_latency_measured_ms')").all(),
+    [],
+  );
+  assert.equal(
+    upgradedDb.prepare("SELECT COUNT(*) AS count FROM sqlite_schema WHERE name IN ('client_latency_minute_summary', 'client_latency_group_time')").get().count,
+    2,
+  );
+  upgradedDb.close();
   assert.deepEqual(await (await fetch(`${endpoint}/api/local/health`)).json(), { service: "meowx-client-latency", version: 1 });
   assert.equal((await (await fetch(`${endpoint}/api/probe`)).json()).local_client_only, true);
   assert.equal((await fetch(endpoint)).status, 200);
@@ -126,6 +141,9 @@ try {
   assert.equal(summary.samples.filter(item => item.group_id === "pagination-group").length, 2);
   assert.ok(summary.samples.some(item => item.group_id === "synthetic-group"));
   assert.deepEqual(summary.samples.filter(item => item.group_id === "summary-group").map(item => item.delay_ms), [2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+  const globalPaged = await (await fetch(`${endpoint}/api/client-latency/v1/samples?paged=1&limit=2`)).json();
+  assert.equal(globalPaged.samples.length, 2);
+  assert.ok(globalPaged.next_cursor);
   const pageUrl = `${endpoint}/api/client-latency/v1/samples?paged=1&limit=1&group=pagination-group`;
   const first = await (await fetch(pageUrl)).json();
   assert.equal(first.samples.length, 1);
@@ -146,7 +164,6 @@ try {
   assert.ok(noMore.next_after > increment.next_after);
   assert.equal((await fetch(`${endpoint}/api/client-latency/v1/samples?after=0`)).status, 400);
   const deleteDb = new DatabaseSync(join(data, "client-latency.sqlite"));
-  deleteDb.prepare("DELETE FROM client_latency WHERE id = ?").run("other-group-write");
   deleteDb.prepare("DELETE FROM client_latency WHERE id = ?").run("later");
   deleteDb.close();
   assert.equal((await post([{ ...sample("after-delete"), group_id: "pagination-group", measured_at: sameTime, delay_ms: 40 }])).status, 200);

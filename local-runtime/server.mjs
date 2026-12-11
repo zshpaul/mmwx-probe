@@ -51,27 +51,10 @@ db.exec(`CREATE TABLE IF NOT EXISTS client_latency (
   writer_id TEXT NOT NULL, id TEXT NOT NULL, group_id TEXT NOT NULL, group_alias TEXT NOT NULL,
   measured_at TEXT NOT NULL, measured_ms INTEGER NOT NULL, observed_at TEXT NOT NULL, node TEXT,
   status TEXT NOT NULL, delay_ms REAL, segment TEXT NOT NULL, PRIMARY KEY (writer_id,id));
-  CREATE INDEX IF NOT EXISTS client_latency_measured_ms ON client_latency(measured_ms);
   CREATE INDEX IF NOT EXISTS client_latency_group_time ON client_latency(group_id,measured_ms);`);
-db.exec(`CREATE TABLE IF NOT EXISTS client_latency_sequence (
-  seq INTEGER PRIMARY KEY AUTOINCREMENT,
-  writer_id TEXT NOT NULL,
-  id TEXT NOT NULL,
-  UNIQUE (writer_id, id)
-);
-INSERT OR IGNORE INTO client_latency_sequence (writer_id, id)
-  SELECT source.writer_id, source.id FROM client_latency AS source
-  WHERE NOT EXISTS (SELECT 1 FROM client_latency_sequence AS seq WHERE seq.writer_id = source.writer_id AND seq.id = source.id)
-  ORDER BY source.rowid;
-CREATE TRIGGER IF NOT EXISTS client_latency_sequence_insert AFTER INSERT ON client_latency BEGIN
-  INSERT INTO client_latency_sequence (writer_id, id) VALUES (NEW.writer_id, NEW.id);
-END;
-CREATE TRIGGER IF NOT EXISTS client_latency_sequence_delete AFTER DELETE ON client_latency BEGIN
-  DELETE FROM client_latency_sequence WHERE writer_id = OLD.writer_id AND id = OLD.id;
-END;
-`);
 // Apply the same idempotent schema used by D1, including on existing databases.
 db.exec(await readFile(join(dirname(fileURLToPath(import.meta.url)), "0008_client_latency_minute_summary.sql"), "utf8"));
+db.exec(await readFile(join(dirname(fileURLToPath(import.meta.url)), "0009_client_latency_write_optimization.sql"), "utf8"));
 db.exec(`CREATE TABLE IF NOT EXISTS client_quota (
   group_id TEXT PRIMARY KEY, revision INTEGER NOT NULL, updated_at TEXT NOT NULL,
   upload_bytes INTEGER, download_bytes INTEGER, total_bytes INTEGER, expires_at TEXT);`);
@@ -142,7 +125,27 @@ const server = createServer(async (req, res) => {
   }
 });
 const cleanup = setInterval(() => {
-  try { db.prepare("DELETE FROM client_latency WHERE measured_ms < ?").run(Date.now() - 30 * 86400_000); }
+  try {
+    const now = Date.now();
+    db.prepare(`DELETE FROM client_latency
+      WHERE group_id IN (
+        WITH RECURSIVE groups(group_id) AS (
+          SELECT MIN(group_id) FROM client_latency
+          UNION ALL SELECT (SELECT MIN(group_id) FROM client_latency WHERE group_id > groups.group_id)
+            FROM groups WHERE group_id IS NOT NULL
+        )
+        SELECT group_id FROM groups WHERE group_id IS NOT NULL
+      ) AND measured_ms < ?`).run(now - 30 * 86400_000);
+    db.prepare(`DELETE FROM client_latency_minute_summary
+      WHERE group_id IN (
+        WITH RECURSIVE summary_groups(group_id) AS (
+          SELECT MIN(group_id) FROM client_latency_minute_summary
+          UNION ALL SELECT (SELECT MIN(group_id) FROM client_latency_minute_summary WHERE group_id > summary_groups.group_id)
+            FROM summary_groups WHERE group_id IS NOT NULL
+        )
+        SELECT group_id FROM summary_groups WHERE group_id IS NOT NULL
+      ) AND minute < ?`).run(Math.floor(now / 60000) - 60);
+  }
   catch { console.error("Scheduled retention cleanup failed"); }
 }, 24 * 3600_000);
 cleanup.unref();
