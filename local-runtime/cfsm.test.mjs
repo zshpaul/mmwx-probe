@@ -13,8 +13,19 @@ const before = db.prepare("SELECT * FROM client_latency").get();
 db.exec(readFileSync(resolve("migrations/0005_cfsm_samples.sql"), "utf8"));
 db.exec(readFileSync(resolve("migrations/0006_cfsm_ping_summary.sql"), "utf8"));
 db.exec(readFileSync(resolve("migrations/0008_client_latency_minute_summary.sql"), "utf8"));
+db.exec(readFileSync(resolve("migrations/0009_client_latency_write_optimization.sql"), "utf8"));
 assert.deepEqual(db.prepare("SELECT * FROM client_latency").get(), before);
-const d1 = { prepare(sql) { let params = []; return { bind(...args) { params = args; return this; }, async run() { const r = db.prepare(sql).run(...params); return { meta: { changes: Number(r.changes) } }; }, async first() { return db.prepare(sql).get(...params); }, async all() { return { results: db.prepare(sql).all(...params) }; } }; } };
+assert.deepEqual(db.prepare("SELECT name FROM sqlite_schema WHERE name IN ('client_latency_sequence', 'client_latency_sequence_insert', 'client_latency_sequence_delete', 'client_latency_measured_ms')").all(), []);
+const batchStatements = [];
+const d1 = {
+  prepare(sql) { let params = []; return { sql, bind(...args) { params = args; return this; }, async run() { const r = db.prepare(sql).run(...params); return { meta: { changes: Number(r.changes) } }; }, async first() { return db.prepare(sql).get(...params); }, async all() { return { results: db.prepare(sql).all(...params) }; } }; },
+  async batch(statements) {
+    batchStatements.push(...statements);
+    const results = [];
+    for (const statement of statements) results.push(await statement.run());
+    return results;
+  },
+};
 {
   const now = Math.floor(Date.now() / 60000) * 60000;
   const insert = db.prepare("INSERT INTO client_latency (writer_id,id,group_id,group_alias,measured_at,measured_ms,observed_at,node,status,delay_ms,segment) VALUES (?,?,?,?,?,?,?,?,?,?,?)");
@@ -38,8 +49,36 @@ const d1 = { prepare(sql) { let params = []; return { bind(...args) { params = a
     assert.equal(db.prepare("SELECT SUM(ok_count) AS n FROM client_latency_minute_summary").get().n, 2);
     const plan = db.prepare("EXPLAIN QUERY PLAN SELECT measured_ms FROM client_latency INDEXED BY client_latency_group_time WHERE group_id = ? AND measured_ms >= ? AND measured_ms < ?").all("hour-group",now-3600000,now);
     assert.ok(plan.some(row => String(row.detail).includes("client_latency_group_time")));
+
+    // Verify all client-latency and scheduled cleanup queries avoid table scans.
+    const explainNoScan = (sql, table) => {
+      const rows = db.prepare("EXPLAIN QUERY PLAN " + sql).all();
+      assert.equal(rows.some(row => String(row.detail).includes(`SCAN ${table}`)), false, `Unexpected full table scan on ${table}: ${JSON.stringify(rows)}`);
+      return rows;
+    };
+    const afterPlan = explainNoScan("SELECT rowid AS page_seq, group_id, group_alias, node, measured_at, status, delay_ms, segment FROM client_latency WHERE rowid > ? AND rowid <= ? AND +group_id = ? AND +measured_ms >= ? ORDER BY rowid ASC LIMIT ?", "client_latency");
+    assert.ok(afterPlan.some(row => String(row.detail).includes("INTEGER PRIMARY KEY")));
+    assert.equal(afterPlan.some(row => String(row.detail).includes("TEMP B-TREE")), false);
+    explainNoScan("SELECT rowid AS page_seq, measured_ms AS page_time, group_id, group_alias, node, measured_at, status, delay_ms, segment FROM client_latency WHERE group_id = ? AND measured_ms >= ? AND measured_ms <= ? AND rowid <= ? AND (measured_ms < ? OR (measured_ms = ? AND rowid < ?)) ORDER BY measured_ms DESC, rowid DESC LIMIT ?", "client_latency");
+    explainNoScan("WITH RECURSIVE groups(group_id) AS (SELECT MIN(group_id) FROM client_latency UNION ALL SELECT (SELECT MIN(group_id) FROM client_latency WHERE group_id > groups.group_id) FROM groups WHERE group_id IS NOT NULL) SELECT sample.rowid AS page_seq FROM groups JOIN client_latency AS sample ON sample.rowid IN (SELECT rowid FROM client_latency WHERE group_id = groups.group_id AND measured_ms >= ? AND measured_ms <= ? AND rowid <= ? AND (measured_ms < ? OR (measured_ms = ? AND rowid < ?)) ORDER BY measured_ms DESC, rowid DESC LIMIT ?) ORDER BY sample.measured_ms DESC, sample.rowid DESC LIMIT ?", "client_latency");
+    explainNoScan("SELECT group_id FROM (SELECT group_id, measured_ms, rowid FROM client_latency WHERE group_id = ? AND measured_ms >= ? ORDER BY measured_ms DESC, rowid DESC LIMIT ?) ORDER BY measured_ms ASC, rowid ASC", "client_latency");
+    explainNoScan("DELETE FROM client_latency WHERE group_id IN (WITH RECURSIVE groups(group_id) AS (SELECT MIN(group_id) FROM client_latency UNION ALL SELECT (SELECT MIN(group_id) FROM client_latency WHERE group_id > groups.group_id) FROM groups WHERE group_id IS NOT NULL) SELECT group_id FROM groups WHERE group_id IS NOT NULL) AND measured_ms < ?", "client_latency");
+    explainNoScan("DELETE FROM client_latency_minute_summary WHERE group_id IN (WITH RECURSIVE summary_groups(group_id) AS (SELECT MIN(group_id) FROM client_latency_minute_summary UNION ALL SELECT (SELECT MIN(group_id) FROM client_latency_minute_summary WHERE group_id > summary_groups.group_id) FROM summary_groups WHERE group_id IS NOT NULL) SELECT group_id FROM summary_groups WHERE group_id IS NOT NULL) AND minute < ?", "client_latency_minute_summary");
+
+    // Verify POST no longer executes DELETE statements inline.
+    const postResponse = await clientLatency(new Request("https://example.test/api/client-latency/v1/samples", {
+      method: "POST",
+      headers: { Authorization: "Bearer lat-token", "Content-Type": "application/json" },
+      body: JSON.stringify({
+        version: 1,
+        samples: [{ id: "no-inline-delete", group_id: "8a0929c0a3e3ad68ff8be667470b45ca", group_alias: "Hour", measured_at: new Date(now).toISOString(), observed_at: new Date(now).toISOString(), node: null, status: "ok", delay_ms: 55, segment: "seg" }],
+      }),
+    }), { CLIENT_LATENCY_DB: d1, CLIENT_LATENCY_TOKEN: "lat-token" });
+    assert.equal(postResponse.status, 200);
+    assert.equal(batchStatements.length, 1);
+    assert.equal(batchStatements.some(stmt => String(stmt.sql || "").toUpperCase().includes("DELETE")), false);
   } finally { Date.now = originalNow; }
-  db.prepare("DELETE FROM client_latency WHERE writer_id = ?").run("test");
+  db.prepare("DELETE FROM client_latency WHERE writer_id IN (?, ?)").run("test", "default");
   db.prepare("DELETE FROM client_latency_minute_summary").run();
 }
 const nodes = [
@@ -236,10 +275,23 @@ try {
 } finally { globalThis.fetch = priorFetch; }
 for (const registry of [undefined, "[]", "{invalid"]) {
   const expired = Date.now() - 31 * 86400_000;
+  const expiredMin = Math.floor(Date.now() / 60000) - 120;
+  const freshMin = Math.floor(Date.now() / 60000) - 10;
   db.prepare("INSERT OR REPLACE INTO cfsm_samples VALUES (?,?,?,?)").run("retention-test", Math.floor(expired / 60000), expired, "{}");
   db.prepare("INSERT OR REPLACE INTO cfsm_samples VALUES (?,?,?,?)").run("retention-test", Math.floor(Date.now() / 60000), Date.now(), "{}");
+  db.prepare("INSERT OR REPLACE INTO client_latency (writer_id,id,group_id,group_alias,measured_at,measured_ms,observed_at,node,status,delay_ms,segment) VALUES (?,?,?,?,?,?,?,?,?,?,?)")
+    .run("test", "expired-lat", "retention-group", "Ret", new Date(expired).toISOString(), expired, new Date(expired).toISOString(), null, "ok", 10, "s");
+  db.prepare("INSERT OR REPLACE INTO client_latency (writer_id,id,group_id,group_alias,measured_at,measured_ms,observed_at,node,status,delay_ms,segment) VALUES (?,?,?,?,?,?,?,?,?,?,?)")
+    .run("test", "fresh-lat", "retention-group", "Ret", new Date().toISOString(), Date.now(), new Date().toISOString(), null, "ok", 10, "s");
+  db.prepare("INSERT OR REPLACE INTO client_latency_minute_summary VALUES (?,?,?,?,?)").run("8a0929c0a3e3ad68ff8be667470b45ca", expiredMin, 10, 1, 0);
+  db.prepare("INSERT OR REPLACE INTO client_latency_minute_summary VALUES (?,?,?,?,?)").run("8a0929c0a3e3ad68ff8be667470b45ca", freshMin, 20, 1, 0);
   await worker.scheduled({}, { CLIENT_LATENCY_DB: d1, CFSM_NODES: registry });
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM cfsm_samples WHERE node_id='retention-test'").get().n, 1);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM client_latency WHERE group_id='retention-group'").get().n, 1);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM client_latency_minute_summary WHERE group_id='8a0929c0a3e3ad68ff8be667470b45ca' AND minute=?").get(expiredMin).n, 0);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM client_latency_minute_summary WHERE group_id='8a0929c0a3e3ad68ff8be667470b45ca' AND minute=?").get(freshMin).n, 1);
+  db.prepare("DELETE FROM client_latency WHERE group_id='retention-group'").run();
+  db.prepare("DELETE FROM client_latency_minute_summary").run();
 }
 const legacyDb = new DatabaseSync(":memory:");
 legacyDb.exec(readFileSync(resolve("migrations/0001_client_latency.sql"), "utf8"));

@@ -119,13 +119,41 @@ function fromOwnPage(request: Request, self: string): boolean {
 
 export default {
   async scheduled(_event: ScheduledController, env: Env): Promise<void> {
-    if (env.CLIENT_LATENCY_DB) {
-      await env.CLIENT_LATENCY_DB.prepare("DELETE FROM client_latency WHERE measured_ms < ?")
-        .bind(Date.now() - 30 * 86400_000).run();
+    const db = env.CLIENT_LATENCY_DB;
+    if (!db) return;
+    const now = Date.now();
+    await db.prepare(
+      `DELETE FROM client_latency
+       WHERE group_id IN (
+         WITH RECURSIVE groups(group_id) AS (
+           SELECT MIN(group_id) FROM client_latency
+           UNION ALL SELECT (SELECT MIN(group_id) FROM client_latency WHERE group_id > groups.group_id)
+             FROM groups WHERE group_id IS NOT NULL
+         )
+         SELECT group_id FROM groups WHERE group_id IS NOT NULL
+       ) AND measured_ms < ?`,
+    ).bind(now - 30 * 86400_000).run();
+    const minuteSummaryTable = await db.prepare(
+      "SELECT 1 AS present FROM sqlite_schema WHERE type = 'table' AND name = 'client_latency_minute_summary'",
+    ).first<{ present: number }>();
+    if (minuteSummaryTable) {
+      await db.prepare(
+        `DELETE FROM client_latency_minute_summary
+         WHERE group_id IN (
+           WITH RECURSIVE summary_groups(group_id) AS (
+             SELECT MIN(group_id) FROM client_latency_minute_summary
+             UNION ALL SELECT (SELECT MIN(group_id) FROM client_latency_minute_summary WHERE group_id > summary_groups.group_id)
+               FROM summary_groups WHERE group_id IS NOT NULL
+           )
+           SELECT group_id FROM summary_groups WHERE group_id IS NOT NULL
+         ) AND minute < ?`,
+      ).bind(Math.floor(now / 60000) - 60).run();
     }
-    if (env.CLIENT_LATENCY_DB) {
-      const table = await env.CLIENT_LATENCY_DB.prepare("SELECT 1 AS present FROM sqlite_schema WHERE type = 'table' AND name = 'cfsm_samples'").first<{ present: number }>();
-      if (table) await env.CLIENT_LATENCY_DB.prepare("DELETE FROM cfsm_samples WHERE received_ms < ?").bind(Date.now() - 30 * 86400_000).run();
+    const cfsmTable = await db.prepare(
+      "SELECT 1 AS present FROM sqlite_schema WHERE type = 'table' AND name = 'cfsm_samples'",
+    ).first<{ present: number }>();
+    if (cfsmTable) {
+      await db.prepare("DELETE FROM cfsm_samples WHERE received_ms < ?").bind(now - 30 * 86400_000).run();
     }
   },
   async fetch(request: Request, env: Env): Promise<Response> {
