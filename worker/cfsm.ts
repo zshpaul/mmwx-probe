@@ -88,6 +88,97 @@ async function equalSecret(a: string, b: string) {
   for (let i = 0; i < p.length; i++) diff |= p[i] ^ q[i];
   return diff === 0;
 }
+const SUMMARY_KEYS = ["ct", "cu", "cm", "node_1", "node_2", "node_3"] as const;
+const SUMMARY_WINDOW = 60;
+type PingPoint = [number, number];
+type SummaryRow = { received_ms: number; summary: string };
+type RunResult = { meta?: { changes?: number } } | void;
+
+function pointForSample(sample: Metrics | undefined, key: string, seriesIndex: number): PingPoint {
+  if (!sample || (seriesIndex >= 3 && sample.ipv6_nodes !== true)) return [-1, -1];
+  const rtt = number(sample[`ping_${key}`]);
+  const loss = number(sample[`loss_${key}`]);
+  return [rtt ?? -1, loss !== undefined && loss <= 100 ? loss : -1];
+}
+
+function parsePingSummary(raw: string): PingPoint[][] | null {
+  let parsed: unknown;
+  try { parsed = JSON.parse(raw); } catch { return null; }
+  if (!Array.isArray(parsed) || parsed.length !== SUMMARY_KEYS.length) return null;
+  for (const series of parsed) {
+    if (!Array.isArray(series) || series.length !== SUMMARY_WINDOW) return null;
+    for (const point of series) {
+      if (!Array.isArray(point) || point.length !== 2) return null;
+      const [rtt, loss] = point;
+      if (typeof rtt !== "number" || !Number.isFinite(rtt) || (rtt !== -1 && rtt < 0)) return null;
+      if (typeof loss !== "number" || !Number.isFinite(loss) || (loss !== -1 && (loss < 0 || loss > 100))) return null;
+    }
+  }
+  return parsed as PingPoint[][];
+}
+
+function shiftPingSummary(existing: PingPoint[][], prevMinute: number, minute: number, stored: Metrics): PingPoint[][] {
+  const delta = minute - prevMinute;
+  return SUMMARY_KEYS.map((key, i) => {
+    const current = pointForSample(stored, key, i);
+    if (delta === 0) {
+      return [...existing[i].slice(0, SUMMARY_WINDOW - 1).map(([rtt, loss]): PingPoint => [rtt, loss]), current];
+    }
+    if (delta > 0 && delta < SUMMARY_WINDOW) {
+      const kept = existing[i].slice(delta).map(([rtt, loss]): PingPoint => [rtt, loss]);
+      const gaps = Array.from({ length: delta - 1 }, (): PingPoint => [-1, -1]);
+      return [...kept, ...gaps, current];
+    }
+    return [...Array.from({ length: SUMMARY_WINDOW - 1 }, (): PingPoint => [-1, -1]), current];
+  });
+}
+
+async function readPingSummaryRow(db: D1Database, nodeId: string): Promise<SummaryRow | null> {
+  return (await db.prepare("SELECT received_ms, summary FROM cfsm_ping_summary WHERE node_id = ?").bind(nodeId).first<SummaryRow>()) ?? null;
+}
+
+async function buildPingSummaryFromSamples(db: D1Database, nodeId: string, minute: number, stored: Metrics): Promise<PingPoint[][]> {
+  const history = await db.prepare("SELECT minute, received_ms, metrics FROM cfsm_samples WHERE node_id = ? AND minute >= ? AND minute < ? ORDER BY minute")
+    .bind(nodeId, minute - (SUMMARY_WINDOW - 1), minute).all<Row>();
+  const samples = new Map<number, Metrics>();
+  for (const row of history.results) {
+    try { samples.set(row.minute, JSON.parse(row.metrics) as Metrics); } catch { /* ignore malformed historical sample */ }
+  }
+  samples.set(minute, stored);
+  return SUMMARY_KEYS.map((key, i) =>
+    Array.from({ length: SUMMARY_WINDOW }, (_, index) => pointForSample(samples.get(minute - (SUMMARY_WINDOW - 1) + index), key, i))
+  );
+}
+
+async function updatePingSummaryOnReport(
+  db: D1Database,
+  nodeId: string,
+  minute: number,
+  now: number,
+  stored: Metrics,
+  initialRow: SummaryRow | null,
+): Promise<void> {
+  let row = initialRow;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt > 0) row = await readPingSummaryRow(db, nodeId);
+    if (row && typeof row.received_ms === "number" && Number.isFinite(row.received_ms) && row.received_ms >= 0) {
+      if (now < row.received_ms) return;
+      const parsed = parsePingSummary(row.summary);
+      if (parsed) {
+        const next = shiftPingSummary(parsed, Math.floor(row.received_ms / 60000), minute, stored);
+        const res = await db.prepare("UPDATE cfsm_ping_summary SET received_ms = ?, summary = ? WHERE node_id = ? AND received_ms = ?")
+          .bind(now, JSON.stringify(next), nodeId, row.received_ms).run() as RunResult;
+        if (!res?.meta || res.meta.changes === 1) return;
+        continue;
+      }
+    }
+    const rebuilt = await buildPingSummaryFromSamples(db, nodeId, minute, stored);
+    const res = await db.prepare("INSERT INTO cfsm_ping_summary (node_id, received_ms, summary) VALUES (?, ?, ?) ON CONFLICT(node_id) DO UPDATE SET received_ms=excluded.received_ms, summary=excluded.summary WHERE excluded.received_ms >= cfsm_ping_summary.received_ms OR typeof(cfsm_ping_summary.received_ms) NOT IN ('integer', 'real') OR cfsm_ping_summary.received_ms < 0")
+      .bind(nodeId, now, JSON.stringify(rebuilt)).run() as RunResult;
+    if (!res?.meta || res.meta.changes === 1) return;
+  }
+}
+
 export async function cfsmReport(request: Request, env: CfsmEnv): Promise<Response> {
   if (request.method !== "POST") return response({}, 405);
   if (new URL(request.url).protocol !== "https:") return response({}, 400);
@@ -129,24 +220,13 @@ export async function cfsmReport(request: Request, env: CfsmEnv): Promise<Respon
   }
   const now = Date.now();
   const minute = Math.floor(now / 60000);
-  const [history, initialTrafficRow] = await Promise.all([
-    env.CLIENT_LATENCY_DB.prepare("SELECT minute, received_ms, metrics FROM cfsm_samples WHERE node_id = ? AND minute >= ? AND minute < ? ORDER BY minute")
-      .bind(body.id, minute - 59, minute).all<Row>(),
+  const [initialSummaryRow, initialTrafficRow] = await Promise.all([
+    readPingSummaryRow(env.CLIENT_LATENCY_DB, body.id),
     readTrafficStateRow(env.CLIENT_LATENCY_DB, body.id),
   ]);
-  const keys = ["ct", "cu", "cm", "node_1", "node_2", "node_3"];
-  const samples = new Map(history.results.map(row => [row.minute, JSON.parse(row.metrics) as Metrics]));
-  samples.set(minute, stored);
-  const summary = keys.map((key, i) => Array.from({ length: 60 }, (_, index) => {
-    const sample = samples.get(minute - 59 + index);
-    if (!sample || (i >= 3 && sample.ipv6_nodes !== true)) return [-1, -1];
-    const rtt = number(sample[`ping_${key}`]); const loss = number(sample[`loss_${key}`]);
-    return [rtt ?? -1, loss !== undefined && loss <= 100 ? loss : -1];
-  }));
   await env.CLIENT_LATENCY_DB.prepare("INSERT INTO cfsm_samples (node_id, minute, received_ms, metrics) VALUES (?, ?, ?, ?) ON CONFLICT(node_id, minute) DO UPDATE SET received_ms=excluded.received_ms, metrics=excluded.metrics WHERE excluded.received_ms >= cfsm_samples.received_ms")
     .bind(body.id, minute, now, JSON.stringify(stored)).run();
-  await env.CLIENT_LATENCY_DB.prepare("INSERT INTO cfsm_ping_summary (node_id, received_ms, summary) VALUES (?, ?, ?) ON CONFLICT(node_id) DO UPDATE SET received_ms=excluded.received_ms, summary=excluded.summary WHERE excluded.received_ms >= cfsm_ping_summary.received_ms")
-    .bind(body.id, now, JSON.stringify(summary)).run();
+  await updatePingSummaryOnReport(env.CLIENT_LATENCY_DB, body.id, minute, now, stored, initialSummaryRow);
   await updateTrafficOnReport(env.CLIENT_LATENCY_DB, body.id, stored, now, initialTrafficRow);
   return response({});
 }
