@@ -85,7 +85,7 @@ try {
     { version: 1, group_id: "group-a", observed_at: base.observed_at, status: "ok", upload_bps: 1 },
     { ...base, group_id: "bad/group" },
     { ...base, observed_at: new Date(now - 5_000).toISOString().replace(/\.\d{3}Z$/, "Z") },
-    { ...base, observed_at: new Date(now - 31_000).toISOString() },
+    { ...base, observed_at: new Date(now - 91_000).toISOString() },
     { ...base, observed_at: new Date(now + 6_000).toISOString() },
     { ...base, upload_bps: -1 },
     { ...base, download_bps: 1.5 },
@@ -94,11 +94,12 @@ try {
     assert.equal((await post(bad)).status, 400);
   }
 
-  // Initial stored insert performs 0 SELECT queries
+  // Initial stored insert (including >30s and <90s observed_at) performs 0 SELECT queries
+  const within90s = { ...base, observed_at: new Date(now - 45_000).toISOString() };
   queries.length = 0;
-  const insertRes = await post(base);
+  const insertRes = await post(within90s);
   assert.equal(insertRes.status, 200);
-  assert.deepEqual(await insertRes.json(), { version: 1, group_id: "group-a", observed_at: base.observed_at, disposition: "stored" });
+  assert.deepEqual(await insertRes.json(), { version: 1, group_id: "group-a", observed_at: within90s.observed_at, disposition: "stored" });
   assert.equal(queries.filter(q => q.op === "all").length, 0);
   assert.equal(queries.filter(q => q.op === "run").length, 1);
 
@@ -110,12 +111,12 @@ try {
   assert.deepEqual(await updateRes.json(), { version: 1, group_id: "group-a", observed_at: newer.observed_at, disposition: "stored" });
   assert.equal(queries.filter(q => q.op === "all").length, 0);
 
-  // GET returns latest snapshot without leaking received_ms
+  // GET returns latest snapshot without leaking received_ms and reflects 90s TTL
   const got = await (await get("group-a")).json();
   assert.equal(got.version, 1);
   assert.deepEqual(got.snapshot, newer);
   assert.equal("received_ms" in got.snapshot, false);
-  assert.ok(got.expires_in_ms > 0 && got.expires_in_ms <= 30_000);
+  assert.ok(got.expires_in_ms > 30_000 && got.expires_in_ms <= 90_000);
 
   // Duplicate, stale, and 409 conflict preserve exact responses via fallback SELECT
   queries.length = 0;
@@ -125,9 +126,9 @@ try {
   assert.equal(queries.filter(q => q.op === "all").length, 1);
 
   queries.length = 0;
-  const staleRes = await post(base);
+  const staleRes = await post(within90s);
   assert.equal(staleRes.status, 200);
-  assert.deepEqual(await staleRes.json(), { version: 1, group_id: "group-a", observed_at: base.observed_at, disposition: "stale" });
+  assert.deepEqual(await staleRes.json(), { version: 1, group_id: "group-a", observed_at: within90s.observed_at, disposition: "stale" });
   assert.equal(queries.filter(q => q.op === "all").length, 1);
 
   queries.length = 0;

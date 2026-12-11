@@ -14,7 +14,7 @@ export function readRateSnapshot(value: RateResponse, elapsed: number, groupId =
       !((sample.status === "ok" && Number.isSafeInteger(sample.upload_bps) && Number.isSafeInteger(sample.download_bps) &&
         sample.upload_bps! >= 0 && sample.download_bps! >= 0) ||
         (sample.status === "unknown" && sample.upload_bps === null && sample.download_bps === null))))) throw new Error("invalid response");
-  const remaining = Math.max(0, Math.min(30_000, value.expires_in_ms) - elapsed);
+  const remaining = Math.max(0, Math.min(90_000, value.expires_in_ms) - elapsed);
   if (!sample || remaining <= 0) return { presence: { state: sample ? "offline" : "unknown", observedAt: sample?.observed_at }, remaining: 0 };
   return {
     presence: { state: "online", observedAt: sample.observed_at },

@@ -73,7 +73,7 @@ export function ServerList({ nodes, tri, onPing, clients = [], onClientPing, now
       const health = clientHealth(group.samples, now);
       const latency = health.fresh && health.latest?.status === "ok" ? health.latest.delay_ms : undefined;
       const rateTime = rate ? Date.parse(rate.observed_at) : NaN;
-      const freshRate = presence === "online" && Number.isFinite(rateTime) && rateTime <= now && now - rateTime <= 30_000 ? rate : undefined;
+      const freshRate = presence === "online" && Number.isFinite(rateTime) && rateTime <= now && now - rateTime <= 90_000 ? rate : undefined;
       const state = presence === "online" ? "在线" : presence === "offline" ? "离线" : "状态未知";
       return <div key={`client-${group.id}`} className={`server-row ${presence === "offline" ? "offline" : ""}`}>
         <span className="column-status" title={state} aria-label={state}><span className={`status-dot ${presence === "offline" ? "down" : presence === "unknown" ? "pending" : ""}`} /></span>

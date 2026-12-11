@@ -6,7 +6,7 @@ type Snapshot = {
   upload_bps: number | null; download_bps: number | null;
 };
 type Stored = Omit<Snapshot, "version"> & { received_ms: number };
-const ttl = 30_000;
+const ttl = 90_000;
 const json = (value: unknown, status = 200) => Response.json(value, {
   status, headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" },
 });
