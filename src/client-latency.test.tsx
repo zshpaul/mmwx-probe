@@ -68,7 +68,7 @@ equal(isolatedRows.filter((_, i) => isIsolatedPoint(isolatedRows, "latency", i))
 
 const now = Date.parse("2026-11-13T00:10:00Z");
 const group = { id: bwhUsGroupId, alias: "BWH-US", samples: [{ ...sample, group_id: bwhUsGroupId }] };
-const activeRate = { version: 1, expires_in_ms: 30_000, snapshot: { group_id: bwhUsGroupId, observed_at: "2026-11-13T00:09:59Z", status: "unknown", upload_bps: null, download_bps: null } };
+const activeRate = { version: 1, expires_in_ms: 90_000, snapshot: { group_id: bwhUsGroupId, observed_at: "2026-11-13T00:09:59Z", status: "unknown", upload_bps: null, download_bps: null } };
 const live = readRateSnapshot(activeRate, 100);
 equal(live.presence.state, "online");
 equal(live.rate, undefined);
@@ -78,7 +78,10 @@ equal(stale.presence.state, "offline");
 equal(clientPresence(group, now, true, stale.presence), "offline");
 equal(clientPresence(group, now, false, { state: "unknown" }), "unknown");
 equal(readRateSnapshot({ ...activeRate, snapshot: null }, 0).presence.state, "unknown");
-equal(readRateSnapshot(activeRate, 30_000).presence.state, "offline");
+equal(readRateSnapshot(activeRate, 30_000).presence.state, "online");
+equal(readRateSnapshot(activeRate, 90_000).presence.state, "offline");
+equal(readRateSnapshot({ ...activeRate, expires_in_ms: 120_000 }, 89_999).presence.state, "online");
+equal(readRateSnapshot({ ...activeRate, expires_in_ms: 120_000 }, 90_000).presence.state, "offline");
 const newer = { ...group, samples: [{ ...group.samples[0], measured_at: "2026-11-13T00:10:00Z", status: "failed" as const, delay_ms: null }] };
 equal(clientPresence(newer, now, true, stale.presence), "offline"); // A client timestamp cannot override a server-expired report.
 equal(clientPresence(newer, now + 31_000, true, stale.presence), "offline");

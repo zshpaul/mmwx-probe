@@ -6,7 +6,7 @@ type Snapshot = {
   upload_bps: number | null; download_bps: number | null;
 };
 type Stored = Omit<Snapshot, "version"> & { received_ms: number };
-const ttl = 30_000;
+const ttl = 90_000;
 const json = (value: unknown, status = 200) => Response.json(value, {
   status, headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" },
 });
@@ -67,11 +67,14 @@ export async function clientRate(request: Request, env: Env): Promise<Response> 
       status=excluded.status,upload_bps=excluded.upload_bps,download_bps=excluded.download_bps
       WHERE excluded.observed_at > client_rate.observed_at`)
       .bind(s.group_id, s.observed_at, now, s.status, s.upload_bps, s.download_bps).run();
-    const { results } = await db.prepare(`SELECT ${fields} FROM client_rate WHERE group_id = ?`).bind(s.group_id).all();
-    const current = results[0] as Stored | undefined;
+    if (written.meta?.changes) {
+      return json({ version: 1, group_id: s.group_id, observed_at: s.observed_at, disposition: "stored" });
+    }
+    const { results } = await db.prepare("SELECT observed_at,status,upload_bps,download_bps FROM client_rate WHERE group_id = ?").bind(s.group_id).all();
+    const current = results[0] as Pick<Stored, "observed_at" | "status" | "upload_bps" | "download_bps"> | undefined;
     if (!current) return json({ error: "storage unavailable" }, 503);
     if (current.observed_at > s.observed_at) return json({ version: 1, group_id: s.group_id, observed_at: s.observed_at, disposition: "stale" });
     if (current.observed_at !== s.observed_at || current.status !== s.status || current.upload_bps !== s.upload_bps || current.download_bps !== s.download_bps) return json({ error: "timestamp conflict" }, 409);
-    return json({ version: 1, group_id: s.group_id, observed_at: s.observed_at, disposition: written.meta.changes ? "stored" : "duplicate" });
+    return json({ version: 1, group_id: s.group_id, observed_at: s.observed_at, disposition: "duplicate" });
   } catch { return json({ error: "storage unavailable" }, 503); }
 }

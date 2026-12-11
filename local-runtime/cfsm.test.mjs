@@ -852,5 +852,177 @@ const deferred = () => { let resolve; const promise = new Promise(r => { resolve
   assert.equal(failedClosed.reason, "out_of_order_unverifiable");
 }
 
+// 11. Rolling cfsm_ping_summary: cold-start fallback, consecutive minute, same-minute overwrite, multi-minute gap, >=60m gap, ipv6_nodes boundary, out-of-order protection, corrupted fallback, CAS retry
+{
+  db.prepare("DELETE FROM cfsm_traffic_state WHERE node_id='cfsm-1'").run();
+  db.prepare("DELETE FROM cfsm_samples WHERE node_id='cfsm-1'").run();
+  db.prepare("DELETE FROM cfsm_ping_summary WHERE node_id='cfsm-1'").run();
+
+  const baseMin = Math.floor(Date.now() / 60000);
+  const t0 = baseMin * 60000 + 10_000;
+  // Seed historical samples at baseMin-3 and baseMin-1 (leaving baseMin-2 missing) with no summary row
+  db.prepare("INSERT INTO cfsm_samples VALUES (?,?,?,?)").run("cfsm-1", baseMin - 3, t0 - 180_000, JSON.stringify({ ping_ct: "10", loss_ct: "0" }));
+  db.prepare("INSERT INTO cfsm_samples VALUES (?,?,?,?)").run("cfsm-1", baseMin - 1, t0 - 60_000, JSON.stringify({ ping_ct: "20", loss_ct: "5" }));
+
+  const queries = [];
+  const trackedDb = hookableDb(async (op, sql) => { queries.push({ op, sql }); });
+  const trackedEnv = { ...env, CLIENT_LATENCY_DB: trackedDb };
+  const trackedV6Env = { ...env, CLIENT_LATENCY_DB: trackedDb, CFSM_NODES: JSON.stringify(nodes.map(n => n.id === "cfsm-1" ? { ...n, ipv6_nodes: true } : n)) };
+  const originalNow = Date.now;
+  let fakeNow = t0;
+  Date.now = () => fakeNow;
+  try {
+    const postTracked = (metrics, targetEnv = trackedEnv) => cfsmReport(new Request("https://example.test/api/cfsm/report", {
+      method: "POST",
+      body: JSON.stringify({ id: "cfsm-1", secret: "secret-one", metrics }),
+    }), targetEnv);
+
+    // 11a. Cold start (no cfsm_ping_summary row): falls back to cfsm_samples once and seeds 60-minute summary
+    assert.equal((await postTracked({ ping_ct: "30", loss_ct: "1" })).status, 200);
+    assert.equal(queries.some(q => q.sql.includes("FROM cfsm_samples")), true);
+    let row = db.prepare("SELECT received_ms, summary FROM cfsm_ping_summary WHERE node_id='cfsm-1'").get();
+    assert.equal(row.received_ms, t0);
+    let parsed = JSON.parse(row.summary);
+    assert.equal(parsed.length, 6);
+    assert.equal(parsed[0].length, 60);
+    assert.deepEqual(parsed[0][56], [10, 0]);
+    assert.deepEqual(parsed[0][57], [-1, -1]);
+    assert.deepEqual(parsed[0][58], [20, 5]);
+    assert.deepEqual(parsed[0][59], [30, 1]);
+
+    // 11b. Consecutive minute (delta = 1): reads 1 row from cfsm_ping_summary, 0 rows from cfsm_samples
+    queries.length = 0;
+    fakeNow = t0 + 60_000;
+    assert.equal((await postTracked({ ping_ct: "40", loss_ct: "2" })).status, 200);
+    assert.equal(queries.filter(q => q.sql.includes("FROM cfsm_samples")).length, 0);
+    assert.equal(queries.filter(q => q.sql.includes("FROM cfsm_ping_summary")).length, 1);
+    parsed = JSON.parse(db.prepare("SELECT summary FROM cfsm_ping_summary WHERE node_id='cfsm-1'").get().summary);
+    assert.deepEqual(parsed[0][55], [10, 0]);
+    assert.deepEqual(parsed[0][56], [-1, -1]);
+    assert.deepEqual(parsed[0][57], [20, 5]);
+    assert.deepEqual(parsed[0][58], [30, 1]);
+    assert.deepEqual(parsed[0][59], [40, 2]);
+
+    // 11c. Same-minute overwrite (delta = 0): updates last bucket in place without shifting
+    queries.length = 0;
+    fakeNow = t0 + 75_000;
+    assert.equal((await postTracked({ ping_ct: "45", loss_ct: "3" })).status, 200);
+    assert.equal(queries.filter(q => q.sql.includes("FROM cfsm_samples")).length, 0);
+    row = db.prepare("SELECT received_ms, summary FROM cfsm_ping_summary WHERE node_id='cfsm-1'").get();
+    assert.equal(row.received_ms, t0 + 75_000);
+    parsed = JSON.parse(row.summary);
+    assert.deepEqual(parsed[0][58], [30, 1]);
+    assert.deepEqual(parsed[0][59], [45, 3]);
+    const nodesAfterSameMin = await (await cfsmNodes(trackedEnv)).json();
+    assert.deepEqual(nodesAfterSameMin.servers.find(s => s.cfsm_id === "cfsm-1").ping_summary[0][59], [45, 3]);
+
+    // 11d. Multi-minute gap (delta = 4, 3 missed minutes): shifts left by 4 and fills gaps with [-1, -1]
+    queries.length = 0;
+    fakeNow = t0 + 5 * 60_000;
+    assert.equal((await postTracked({ ping_ct: "50", loss_ct: "0" })).status, 200);
+    assert.equal(queries.filter(q => q.sql.includes("FROM cfsm_samples")).length, 0);
+    parsed = JSON.parse(db.prepare("SELECT summary FROM cfsm_ping_summary WHERE node_id='cfsm-1'").get().summary);
+    assert.equal(parsed[0].length, 60);
+    assert.deepEqual(parsed[0][54], [30, 1]);
+    assert.deepEqual(parsed[0][55], [45, 3]);
+    assert.deepEqual(parsed[0][56], [-1, -1]);
+    assert.deepEqual(parsed[0][57], [-1, -1]);
+    assert.deepEqual(parsed[0][58], [-1, -1]);
+    assert.deepEqual(parsed[0][59], [50, 0]);
+
+    // 11e. >= 60-minute gap (delta = 60 and delta = 90): fills 59 prior slots with [-1, -1] without querying cfsm_samples
+    for (const gapMinutes of [60, 90]) {
+      queries.length = 0;
+      fakeNow += gapMinutes * 60_000;
+      assert.equal((await postTracked({ ping_ct: String(gapMinutes), loss_ct: "4" })).status, 200);
+      assert.equal(queries.filter(q => q.sql.includes("FROM cfsm_samples")).length, 0);
+      parsed = JSON.parse(db.prepare("SELECT summary FROM cfsm_ping_summary WHERE node_id='cfsm-1'").get().summary);
+      assert.equal(parsed[0].length, 60);
+      assert.equal(parsed[0].slice(0, 59).every(([r, l]) => r === -1 && l === -1), true);
+      assert.deepEqual(parsed[0][59], [gapMinutes, 4]);
+    }
+
+    // 11f. ipv6_nodes switch boundary: Off -> On -> Off -> same-minute On
+    queries.length = 0;
+    fakeNow += 60_000;
+    assert.equal((await postTracked({ ping_ct: "11", loss_ct: "0", ping_node_1: "18", loss_node_1: "2" }, trackedV6Env)).status, 200);
+    assert.equal(queries.filter(q => q.sql.includes("FROM cfsm_samples")).length, 0);
+    parsed = JSON.parse(db.prepare("SELECT summary FROM cfsm_ping_summary WHERE node_id='cfsm-1'").get().summary);
+    assert.equal(parsed[3].slice(0, 59).every(([r, l]) => r === -1 && l === -1), true);
+    assert.deepEqual(parsed[3][59], [18, 2]);
+
+    fakeNow += 60_000;
+    assert.equal((await postTracked({ ping_ct: "12", loss_ct: "0", ping_node_1: "99", loss_node_1: "5" }, trackedEnv)).status, 200);
+    parsed = JSON.parse(db.prepare("SELECT summary FROM cfsm_ping_summary WHERE node_id='cfsm-1'").get().summary);
+    assert.deepEqual(parsed[3][58], [18, 2]);
+    assert.deepEqual(parsed[3][59], [-1, -1]);
+
+    // Same-minute toggle On overwrites bucket 59 with IPv6 sample while preserving bucket 58
+    fakeNow += 5_000;
+    assert.equal((await postTracked({ ping_ct: "12", loss_ct: "0", ping_node_1: "22", loss_node_1: "1" }, trackedV6Env)).status, 200);
+    parsed = JSON.parse(db.prepare("SELECT summary FROM cfsm_ping_summary WHERE node_id='cfsm-1'").get().summary);
+    assert.deepEqual(parsed[3][58], [18, 2]);
+    assert.deepEqual(parsed[3][59], [22, 1]);
+
+    // 11g. Out-of-order old report protection (same minute older & earlier minute older)
+    const latestMs = fakeNow;
+    const latestSummary = db.prepare("SELECT summary FROM cfsm_ping_summary WHERE node_id='cfsm-1'").get().summary;
+    for (const staleOffset of [1_000, 120_000]) {
+      queries.length = 0;
+      fakeNow = latestMs - staleOffset;
+      assert.equal((await postTracked({ ping_ct: "999", loss_ct: "99" })).status, 200);
+      assert.equal(queries.filter(q => q.sql.includes("FROM cfsm_samples")).length, 0);
+      const afterStale = db.prepare("SELECT received_ms, summary FROM cfsm_ping_summary WHERE node_id='cfsm-1'").get();
+      assert.equal(afterStale.received_ms, latestMs);
+      assert.equal(afterStale.summary, latestSummary);
+    }
+
+    // 11h. Corrupted summary data triggers fallback to cfsm_samples and heals the summary row
+    fakeNow = latestMs;
+    const prevMinuteSamples = Math.floor(latestMs / 60000);
+    for (const badSummary of ["{bad-json", "[]", JSON.stringify(Array.from({ length: 6 }, () => [[10, 101]])), JSON.stringify(Array.from({ length: 6 }, () => Array.from({ length: 60 }, () => [-5, 0])))]) {
+      db.prepare("UPDATE cfsm_ping_summary SET summary = ? WHERE node_id = 'cfsm-1'").run(badSummary);
+      queries.length = 0;
+      fakeNow += 60_000;
+      assert.equal((await postTracked({ ping_ct: "77", loss_ct: "0" })).status, 200);
+      assert.equal(queries.some(q => q.sql.includes("FROM cfsm_samples")), true);
+      const healed = JSON.parse(db.prepare("SELECT summary FROM cfsm_ping_summary WHERE node_id='cfsm-1'").get().summary);
+      assert.equal(healed.length, 6);
+      assert.equal(healed[0].length, 60);
+      assert.deepEqual(healed[0][59], [77, 0]);
+      // Prior sample written at prevMinuteSamples is recovered from cfsm_samples
+      assert.equal(db.prepare("SELECT minute FROM cfsm_samples WHERE node_id='cfsm-1' AND minute=?").get(prevMinuteSamples).minute, prevMinuteSamples);
+    }
+
+    // 11i. Concurrent CAS retry on cfsm_ping_summary preserves both minute reports
+    const baseRaceMs = fakeNow;
+    const hitSummaryUpdate = deferred();
+    const releaseSummaryUpdate = deferred();
+    let pausedSummary = false;
+    const raceDb = hookableDb(async (op, sql) => {
+      if (!pausedSummary && op === "run" && sql.includes("UPDATE cfsm_ping_summary SET received_ms")) {
+        pausedSummary = true;
+        hitSummaryUpdate.resolve();
+        await releaseSummaryUpdate.promise;
+      }
+    });
+    fakeNow = baseRaceMs + 120_000;
+    const laterReportPromise = cfsmReport(new Request("https://example.test/api/cfsm/report", {
+      method: "POST",
+      body: JSON.stringify({ id: "cfsm-1", secret: "secret-one", metrics: { ping_ct: "88", loss_ct: "0" } }),
+    }), { ...env, CLIENT_LATENCY_DB: raceDb });
+    await hitSummaryUpdate.promise;
+    fakeNow = baseRaceMs + 60_000;
+    assert.equal((await postTracked({ ping_ct: "66", loss_ct: "1" })).status, 200);
+    releaseSummaryUpdate.resolve();
+    assert.equal((await laterReportPromise).status, 200);
+    const raceSummary = JSON.parse(db.prepare("SELECT summary FROM cfsm_ping_summary WHERE node_id='cfsm-1'").get().summary);
+    assert.deepEqual(raceSummary[0][58], [66, 1]);
+    assert.deepEqual(raceSummary[0][59], [88, 0]);
+  } finally {
+    Date.now = originalNow;
+  }
+}
+
 db.close();
 console.log("PASS cfsm migration, protocol, authentication and history");

@@ -87,11 +87,11 @@ try {
   assert.equal((await (await postRate(rate)).json()).disposition, "duplicate");
   assert.equal((await postRate({ ...rate, upload_bps: 38 })).status, 409);
   assert.equal((await (await postRate({ ...rate, observed_at: new Date(Date.parse(rate.observed_at) - 1000).toISOString() })).json()).disposition, "stale");
-  assert.equal((await postRate({ ...rate, observed_at: new Date(Date.now() - 31_000).toISOString() })).status, 400);
+  assert.equal((await postRate({ ...rate, observed_at: new Date(Date.now() - 91_000).toISOString() })).status, 400);
   assert.equal((await postRate({ ...rate, observed_at: new Date(Date.now() + 10_000).toISOString() })).status, 400);
   assert.equal((await getRate()).snapshot.upload_bps, 37);
   const testDb = new DatabaseSync(join(data, "client-latency.sqlite"));
-  testDb.prepare("UPDATE client_rate SET received_ms = ? WHERE group_id = ?").run(Date.now() - 31_000, rate.group_id);
+  testDb.prepare("UPDATE client_rate SET received_ms = ? WHERE group_id = ?").run(Date.now() - 91_000, rate.group_id);
   testDb.close();
   assert.equal((await getRate()).expires_in_ms, 0);
   assert.equal((await (await postRate(rate)).json()).disposition, "duplicate");
