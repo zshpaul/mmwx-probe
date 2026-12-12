@@ -1,0 +1,87 @@
+package com.mmwx.probe.widget.data
+
+import android.content.Context
+import android.content.SharedPreferences
+
+class WidgetConfigStore(context: Context) {
+    private val prefs: SharedPreferences = context.applicationContext.getSharedPreferences(
+        PREFS_NAME,
+        Context.MODE_PRIVATE,
+    )
+
+    fun saveConfig(appWidgetId: Int, config: WidgetConfig) {
+        val normalized = config.copy(
+            baseUrl = WidgetModelsParser.normalizeBaseUrl(config.baseUrl),
+            token = config.token.trim(),
+            refreshMinutes = config.refreshMinutes.coerceAtLeast(15),
+        )
+        prefs.edit()
+            .putString(key(appWidgetId, KEY_BASE_URL), normalized.baseUrl)
+            .putString(key(appWidgetId, KEY_TOKEN), normalized.token)
+            .putInt(key(appWidgetId, KEY_INTERVAL), normalized.refreshMinutes)
+            .putString(KEY_LAST_BASE_URL, normalized.baseUrl)
+            .putInt(KEY_LAST_INTERVAL, normalized.refreshMinutes)
+            .apply()
+    }
+
+    fun getConfig(appWidgetId: Int): WidgetConfig? {
+        val baseUrl = prefs.getString(key(appWidgetId, KEY_BASE_URL), null) ?: return null
+        val token = prefs.getString(key(appWidgetId, KEY_TOKEN), null) ?: return null
+        val interval = prefs.getInt(key(appWidgetId, KEY_INTERVAL), WidgetConfig.DEFAULT_REFRESH_MINUTES)
+        val config = WidgetConfig(baseUrl = baseUrl, token = token, refreshMinutes = interval)
+        return config.takeIf { it.isValid }
+    }
+
+    fun getDraftDefaults(): WidgetConfig {
+        return WidgetConfig(
+            baseUrl = prefs.getString(KEY_LAST_BASE_URL, "") ?: "",
+            token = "",
+            refreshMinutes = prefs.getInt(KEY_LAST_INTERVAL, WidgetConfig.DEFAULT_REFRESH_MINUTES),
+        )
+    }
+
+    fun saveSnapshot(appWidgetId: Int, rawJson: String) {
+        prefs.edit()
+            .putString(key(appWidgetId, KEY_SNAPSHOT_JSON), rawJson)
+            .remove(key(appWidgetId, KEY_LAST_ERROR))
+            .apply()
+    }
+
+    fun getSnapshot(appWidgetId: Int): WidgetSummaryResponse? {
+        val raw = prefs.getString(key(appWidgetId, KEY_SNAPSHOT_JSON), null) ?: return null
+        return runCatching { WidgetModelsParser.parseSummary(raw) }.getOrNull()
+    }
+
+    fun saveError(appWidgetId: Int, message: String) {
+        prefs.edit()
+            .putString(key(appWidgetId, KEY_LAST_ERROR), message)
+            .apply()
+    }
+
+    fun getError(appWidgetId: Int): String? {
+        return prefs.getString(key(appWidgetId, KEY_LAST_ERROR), null)
+    }
+
+    fun deleteWidget(appWidgetId: Int) {
+        prefs.edit()
+            .remove(key(appWidgetId, KEY_BASE_URL))
+            .remove(key(appWidgetId, KEY_TOKEN))
+            .remove(key(appWidgetId, KEY_INTERVAL))
+            .remove(key(appWidgetId, KEY_SNAPSHOT_JSON))
+            .remove(key(appWidgetId, KEY_LAST_ERROR))
+            .apply()
+    }
+
+    private fun key(appWidgetId: Int, suffix: String): String = "widget_${appWidgetId}_$suffix"
+
+    companion object {
+        private const val PREFS_NAME = "cfmonitor_widget_prefs"
+        private const val KEY_BASE_URL = "base_url"
+        private const val KEY_TOKEN = "token"
+        private const val KEY_INTERVAL = "refresh_minutes"
+        private const val KEY_SNAPSHOT_JSON = "snapshot_json"
+        private const val KEY_LAST_ERROR = "last_error"
+        private const val KEY_LAST_BASE_URL = "last_base_url"
+        private const val KEY_LAST_INTERVAL = "last_refresh_minutes"
+    }
+}

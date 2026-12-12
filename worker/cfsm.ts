@@ -247,10 +247,10 @@ function asServer(id: string, name: string, received: number, m: Metrics) {
   return { cfsm_id: id, name, online: Date.now() - received <= 180000, last_seen: new Date(received).toISOString(), cpu_pct: number(m.cpu), mem_used: mb("ram_used"), mem_total: mb("ram_total"), disk_used: mb("disk_used"), disk_total: mb("disk_total"), swap_used: mb("swap_used"), swap_total: mb("swap_total"), process_count: number(m.processes), disk_io: m.disk, gpu_info: m.gpu_info, monthly_rx: number(m.net_rx_monthly), monthly_tx: number(m.net_tx_monthly), upload_speed: number(m.net_out_speed), download_speed: number(m.net_in_speed), cumulative_up: number(m.net_tx), cumulative_down: number(m.net_rx), loadavg: text(m.load_avg), uptime: boot === undefined ? undefined : Math.max(0, Math.floor((received - boot) / 1000)), os: text(m.os), arch: text(m.arch), kernel: text(m.kernel_version), cpu_model: text(m.cpu_info), cpu_cores: number(m.cpu_cores), tcp_connections: number(m.tcp_conn), udp_connections: number(m.udp_conn), ping };
 }
 type Row = { node_id: string; minute: number; received_ms: number; metrics: string };
-export async function cfsmNodes(env: CfsmEnv): Promise<Response> {
+export async function cfsmServerList(env: CfsmEnv): Promise<{ status: number; servers: Record<string, unknown>[] }> {
   const config = configFor(env);
-  if (config.status === "disabled") return response({ servers: [] });
-  if (config.status === "invalid" || !env.CLIENT_LATENCY_DB) return response({}, 503);
+  if (config.status === "disabled") return { status: 200, servers: [] };
+  if (config.status === "invalid" || !env.CLIENT_LATENCY_DB) return { status: 503, servers: [] };
   const ids = config.nodes.map(node => node.id);
   // json_each provides the IDs in one bound value without D1's compound SELECT limit.
   const sql = "SELECT s.node_id, s.minute, s.received_ms, s.metrics FROM json_each(?) AS wanted JOIN cfsm_samples AS s ON s.node_id = wanted.value AND s.minute = (SELECT MAX(minute) FROM cfsm_samples WHERE node_id = wanted.value)";
@@ -261,17 +261,25 @@ export async function cfsmNodes(env: CfsmEnv): Promise<Response> {
   ]);
   const byId = new Map(result.results.map(row => [row.node_id, row]));
   const summaryById = new Map(summaries.results.map(row => [row.node_id, row]));
-  return response({ servers: config.nodes.map(({ id, name, metadata }) => {
-    const row = byId.get(id);
-    const metrics = row ? JSON.parse(row.metrics) as Metrics : undefined;
-    const summary = summaryById.get(id);
-    const traffic = trafficById.get(id);
-    return {
-      ...(row && metrics ? { ...asServer(id, name, row.received_ms, metrics), ping_summary: summary?.received_ms === row.received_ms ? JSON.parse(summary.summary) : undefined } : { cfsm_id: id, name, online: false }),
-      ...metadata,
-      ...(traffic ? { cfsm_traffic: traffic } : {}),
-    };
-  }) });
+  return {
+    status: 200,
+    servers: config.nodes.map(({ id, name, metadata }) => {
+      const row = byId.get(id);
+      const metrics = row ? JSON.parse(row.metrics) as Metrics : undefined;
+      const summary = summaryById.get(id);
+      const traffic = trafficById.get(id);
+      return {
+        ...(row && metrics ? { ...asServer(id, name, row.received_ms, metrics), ping_summary: summary?.received_ms === row.received_ms ? JSON.parse(summary.summary) : undefined } : { cfsm_id: id, name, online: false }),
+        ...metadata,
+        ...(traffic ? { cfsm_traffic: traffic } : {}),
+      };
+    }),
+  };
+}
+export async function cfsmNodes(env: CfsmEnv): Promise<Response> {
+  const result = await cfsmServerList(env);
+  if (result.status !== 200) return response({}, result.status);
+  return response({ servers: result.servers });
 }
 
 export async function cfsmTrafficBaseline(request: Request, env: CfsmEnv): Promise<Response> {

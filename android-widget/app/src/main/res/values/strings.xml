@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">MMWX Probe Widget</string>
+    <string name="widget_label">MMWX Probe 节点状态列表</string>
+    <string name="widget_description">在主屏幕展示探针节点在线数、上下行速率、CPU/内存占用、延迟与丢包率。</string>
+
+    <string name="header_title_default">ZSH</string>
+    <string name="col_node">节点</string>
+    <string name="col_cpu">CPU</string>
+    <string name="col_mem">内存</string>
+    <string name="col_net">延迟/丢包</string>
+    <string name="empty_placeholder">暂无节点数据，点击设置服务地址或手动刷新</string>
+    <string name="cd_refresh">刷新节点状态</string>
+    <string name="cd_settings">配置小组件</string>
+    <string name="cd_status_online">在线</string>
+    <string name="cd_status_offline">离线</string>
+
+    <string name="config_title">配置 MMWX Probe 小组件</string>
+    <string name="config_subtitle">填写探针服务地址与只读 Widget Token，保存后将立即刷新。</string>
+    <string name="config_url_label">服务地址（如 https://probe.example.com）</string>
+    <string name="config_token_label">Widget Token（Authorization Bearer）</string>
+    <string name="config_interval_label">自动刷新周期</string>
+    <string name="config_interval_note">受 Android 系统 WorkManager 限制，后台周期最短为 15 分钟；小组件顶部时间显示数据新鲜度，可点击右上角按钮立即刷新。</string>
+    <string name="interval_15m">每 15 分钟</string>
+    <string name="interval_30m">每 30 分钟</string>
+    <string name="interval_60m">每 60 分钟</string>
+    <string name="btn_test_connection">测试连接</string>
+    <string name="btn_save_widget">保存并应用</string>
+    <string name="btn_open_pwa">打开 PWA 面板</string>
+    <string name="btn_pin_widget">添加到主屏幕</string>
+</resources>

@@ -3,6 +3,7 @@ import { visitorResponse } from "./visitor";
 import { clientLatency } from "./client-latency";
 import { clientQuota } from "./client-quota";
 import { clientRate } from "./client-rate";
+import { widgetSummary } from "./widget";
 
 interface Env extends CfsmEnv {
   ASSETS: Fetcher;
@@ -10,6 +11,7 @@ interface Env extends CfsmEnv {
   PROBE_TOKEN: string;
   CLIENT_LATENCY_DB?: D1Database;
   CLIENT_LATENCY_TOKEN?: string;
+  WIDGET_TOKEN?: string;
 }
 
 const routes: Record<string, string> = {
@@ -161,6 +163,7 @@ export default {
     if (incoming.pathname === "/api/client-latency/v1/samples") return clientLatency(request, env);
     if (incoming.pathname === "/api/client-quota/v1/snapshot") return clientQuota(request, env);
     if (incoming.pathname === "/api/client-rate/v1/snapshot") return clientRate(request, env);
+    if (incoming.pathname === "/api/widget/v1/summary") return widgetSummary(request, env);
     if (incoming.pathname === "/api/cfsm/report") return cfsmReport(request, env);
     if (incoming.pathname === "/api/cfsm/traffic-baseline") return cfsmTrafficBaseline(request, env);
     if (incoming.pathname === "/api/cfsm/nodes" || incoming.pathname === "/api/cfsm/history") {

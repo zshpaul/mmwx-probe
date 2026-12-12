@@ -1,0 +1,194 @@
+package com.mmwx.probe.widget.widget
+
+import android.app.PendingIntent
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProvider
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.widget.RemoteViews
+import com.mmwx.probe.widget.R
+import com.mmwx.probe.widget.data.WidgetConfigStore
+import com.mmwx.probe.widget.data.WidgetFormatter
+import com.mmwx.probe.widget.data.WidgetModelsParser
+import com.mmwx.probe.widget.ui.OpenPwaActivity
+import com.mmwx.probe.widget.ui.WidgetConfigureActivity
+import com.mmwx.probe.widget.worker.WidgetRefreshWorker
+
+class CfmonitorWidgetProvider : AppWidgetProvider() {
+
+    override fun onUpdate(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetIds: IntArray,
+    ) {
+        val store = WidgetConfigStore(context)
+        for (appWidgetId in appWidgetIds) {
+            updateAppWidget(context, appWidgetManager, appWidgetId)
+            val config = store.getConfig(appWidgetId)
+            if (config != null) {
+                WidgetRefreshWorker.schedulePeriodic(context, appWidgetId, config.refreshMinutes)
+                WidgetRefreshWorker.enqueueImmediate(context, appWidgetId)
+            }
+        }
+    }
+
+    override fun onReceive(context: Context, intent: Intent) {
+        super.onReceive(context, intent)
+        if (intent.action == ACTION_REFRESH) {
+            val appWidgetId = intent.getIntExtra(
+                AppWidgetManager.EXTRA_APPWIDGET_ID,
+                AppWidgetManager.INVALID_APPWIDGET_ID,
+            )
+            if (appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
+                val manager = AppWidgetManager.getInstance(context)
+                val views = buildBaseViews(context, appWidgetId, refreshing = true)
+                manager.partiallyUpdateAppWidget(appWidgetId, views)
+                WidgetRefreshWorker.enqueueImmediate(context, appWidgetId)
+            }
+        }
+    }
+
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+        val store = WidgetConfigStore(context)
+        for (appWidgetId in appWidgetIds) {
+            WidgetRefreshWorker.cancel(context, appWidgetId)
+            store.deleteWidget(appWidgetId)
+        }
+    }
+
+    companion object {
+        const val ACTION_REFRESH = "com.mmwx.probe.widget.ACTION_REFRESH"
+
+        fun updateAppWidget(
+            context: Context,
+            appWidgetManager: AppWidgetManager,
+            appWidgetId: Int,
+        ) {
+            val views = buildBaseViews(context, appWidgetId, refreshing = false)
+            appWidgetManager.updateAppWidget(appWidgetId, views)
+        }
+
+        private fun buildBaseViews(
+            context: Context,
+            appWidgetId: Int,
+            refreshing: Boolean,
+        ): RemoteViews {
+            val store = WidgetConfigStore(context)
+            val config = store.getConfig(appWidgetId)
+            val snapshot = store.getSnapshot(appWidgetId)
+            val lastError = store.getError(appWidgetId)
+
+            val views = RemoteViews(context.packageName, R.layout.widget_cfmonitor)
+
+            if (snapshot != null) {
+                views.setTextViewText(R.id.widget_title, snapshot.title)
+                views.setTextViewText(
+                    R.id.widget_online_count,
+                    "${snapshot.summary.onlineCount}/${snapshot.summary.totalCount}",
+                )
+                views.setTextViewText(
+                    R.id.widget_download_speed,
+                    "↓ ${WidgetFormatter.formatSpeed(snapshot.summary.downloadBps)}",
+                )
+                views.setTextViewText(
+                    R.id.widget_upload_speed,
+                    "↑ ${WidgetFormatter.formatSpeed(snapshot.summary.uploadBps)}",
+                )
+                val freshness = WidgetFormatter.formatFreshness(snapshot.updatedMs)
+                val statusLabel = when {
+                    refreshing -> "$freshness · 刷新中"
+                    lastError != null -> "$freshness · 异常"
+                    else -> freshness
+                }
+                views.setTextViewText(R.id.widget_updated_at, statusLabel)
+            } else {
+                views.setTextViewText(R.id.widget_title, context.getString(R.string.header_title_default))
+                views.setTextViewText(R.id.widget_online_count, "0/0")
+                views.setTextViewText(R.id.widget_download_speed, "↓ —")
+                views.setTextViewText(R.id.widget_upload_speed, "↑ —")
+                views.setTextViewText(
+                    R.id.widget_updated_at,
+                    if (refreshing) "刷新中…" else "--:--",
+                )
+            }
+
+            val emptyMessage = when {
+                config == null -> context.getString(R.string.empty_placeholder)
+                lastError != null -> "获取失败：$lastError"
+                snapshot != null && snapshot.nodes.isEmpty() -> "当前暂无在线或已配置节点"
+                else -> context.getString(R.string.empty_placeholder)
+            }
+            views.setTextViewText(R.id.widget_empty_view, emptyMessage)
+
+            // Attach RemoteViewsService adapter for scrollable node list
+            val serviceIntent = Intent(context, CfmonitorRemoteViewsService::class.java).apply {
+                putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+                data = Uri.parse("cfmonitor://widget/$appWidgetId")
+            }
+            views.setRemoteAdapter(R.id.widget_node_list, serviceIntent)
+            views.setEmptyView(R.id.widget_node_list, R.id.widget_empty_view)
+
+            // Row click template -> internal explicit OpenPwaActivity (Android 14+ safe)
+            val rowTemplateIntent = Intent(context, OpenPwaActivity::class.java)
+            val rowTemplatePendingIntent = PendingIntent.getActivity(
+                context,
+                appWidgetId * 10 + 1,
+                rowTemplateIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
+            )
+            views.setPendingIntentTemplate(R.id.widget_node_list, rowTemplatePendingIntent)
+
+            // Header click -> open PWA root or configure activity if unconfigured
+            val headerIntent = if (config != null) {
+                Intent(context, OpenPwaActivity::class.java).apply {
+                    putExtra(
+                        OpenPwaActivity.EXTRA_TARGET_URL,
+                        WidgetModelsParser.buildPwaUrl(config.baseUrl),
+                    )
+                }
+            } else {
+                configureIntent(context, appWidgetId)
+            }
+            val headerPendingIntent = PendingIntent.getActivity(
+                context,
+                appWidgetId * 10 + 2,
+                headerIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            views.setOnClickPendingIntent(R.id.widget_header_open_pwa, headerPendingIntent)
+            views.setOnClickPendingIntent(R.id.widget_empty_view, headerPendingIntent)
+
+            // Refresh button -> broadcast ACTION_REFRESH
+            val refreshIntent = Intent(context, CfmonitorWidgetProvider::class.java).apply {
+                action = ACTION_REFRESH
+                putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+            }
+            val refreshPendingIntent = PendingIntent.getBroadcast(
+                context,
+                appWidgetId * 10 + 3,
+                refreshIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            views.setOnClickPendingIntent(R.id.widget_btn_refresh, refreshPendingIntent)
+
+            // Settings button -> open WidgetConfigureActivity
+            val settingsPendingIntent = PendingIntent.getActivity(
+                context,
+                appWidgetId * 10 + 4,
+                configureIntent(context, appWidgetId),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            views.setOnClickPendingIntent(R.id.widget_btn_settings, settingsPendingIntent)
+
+            return views
+        }
+
+        private fun configureIntent(context: Context, appWidgetId: Int): Intent {
+            return Intent(context, WidgetConfigureActivity::class.java).apply {
+                action = AppWidgetManager.ACTION_APPWIDGET_CONFIGURE
+                putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+            }
+        }
+    }
+}
