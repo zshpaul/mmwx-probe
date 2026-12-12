@@ -78,6 +78,8 @@ gradle assembleDebug
 ```
 
 > 注：本仓库未提交二进制 `gradle/wrapper/gradle-wrapper.jar`，可在已安装 Gradle 的环境中执行 `gradle wrapper` 生成，或直接由 Android Studio 打开同步。
+>
+> **覆盖升级说明**：当前 `applicationId` 保持为 `com.mmwx.probe.widget`、`versionCode` 为 `2`（`versionName = "0.2.0"`），并监听 `ACTION_MY_PACKAGE_REPLACED` 在覆盖安装后自动刷新已有桌面小组件及保留本地配置；只要新旧 APK 使用同一调试签名密钥（同机 `~/.android/debug.keystore`），即可不卸载直接覆盖安装。
 
 ## 当前验证状态与限制
 

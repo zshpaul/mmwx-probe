@@ -136,6 +136,12 @@ for (const m of manifest.matchAll(/android:name="(\.[A-Za-z0-9_.]+)"/g)) {
 assert.match(manifest, /android:name="\.ui\.MainWebActivity"[\s\S]*?android\.intent\.action\.MAIN/);
 assert.match(manifest, /android:name="\.ui\.WidgetConfigureActivity"[\s\S]*?android\.appwidget\.action\.APPWIDGET_CONFIGURE/);
 assert.match(manifest, /android:name="\.widget\.CfmonitorWidgetProvider"[\s\S]*?android:exported="true"/);
+assert.match(manifest, /android\.intent\.action\.MY_PACKAGE_REPLACED/);
+
+const gradleConfig = readFileSync(join(androidRoot, "app", "build.gradle.kts"), "utf8");
+assert.match(gradleConfig, /applicationId\s*=\s*"com\.mmwx\.probe\.widget"/);
+const vcMatch = gradleConfig.match(/versionCode\s*=\s*(\d+)/);
+assert.ok(vcMatch && Number(vcMatch[1]) >= 2, "versionCode must be >= 2 for in-place upgrade");
 
 // 7. Verify MainWebActivity never accesses WIDGET_TOKEN, ignores SSL errors, or inflates WebView eagerly
 const mainWeb = readFileSync(join(javaRoot, "com/mmwx/probe/widget/ui/MainWebActivity.kt"), "utf8");

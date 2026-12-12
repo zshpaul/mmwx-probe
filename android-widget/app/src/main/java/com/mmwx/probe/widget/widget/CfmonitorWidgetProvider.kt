@@ -3,6 +3,7 @@ package com.mmwx.probe.widget.widget
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -34,16 +35,27 @@ class CfmonitorWidgetProvider : AppWidgetProvider() {
 
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
-        if (intent.action == ACTION_REFRESH) {
-            val appWidgetId = intent.getIntExtra(
-                AppWidgetManager.EXTRA_APPWIDGET_ID,
-                AppWidgetManager.INVALID_APPWIDGET_ID,
-            )
-            if (appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
+        when (intent.action) {
+            Intent.ACTION_MY_PACKAGE_REPLACED -> {
                 val manager = AppWidgetManager.getInstance(context)
-                val views = buildBaseViews(context, appWidgetId, refreshing = true)
-                manager.partiallyUpdateAppWidget(appWidgetId, views)
-                WidgetRefreshWorker.enqueueImmediate(context, appWidgetId)
+                val ids = manager.getAppWidgetIds(
+                    ComponentName(context, CfmonitorWidgetProvider::class.java),
+                )
+                if (ids.isNotEmpty()) {
+                    onUpdate(context, manager, ids)
+                }
+            }
+            ACTION_REFRESH -> {
+                val appWidgetId = intent.getIntExtra(
+                    AppWidgetManager.EXTRA_APPWIDGET_ID,
+                    AppWidgetManager.INVALID_APPWIDGET_ID,
+                )
+                if (appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
+                    val manager = AppWidgetManager.getInstance(context)
+                    val views = buildBaseViews(context, appWidgetId, refreshing = true)
+                    manager.partiallyUpdateAppWidget(appWidgetId, views)
+                    WidgetRefreshWorker.enqueueImmediate(context, appWidgetId)
+                }
             }
         }
     }
