@@ -1,6 +1,7 @@
 ﻿import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Activity, X } from "lucide-react";
 import { requestJson } from "./request-json";
+import { probePath } from "./probe-path";
 import { PingPanels, PingSummaryLayout } from "./EmeraldPing";
 import { bwhUsGroupId, dmitUsGroupId } from "./client-latency-prices";
 import type { RatePresence } from "./client-rate";
@@ -65,7 +66,7 @@ export function useClientLatency() {
       if (loading) return;
       loading = true;
       try {
-        const data = await requestJson<{ version: number; samples: ClientSample[]; buckets?: Record<string, ClientBucket[]> }>("/api/client-latency/v1/samples?summary=1", { signal: controller.signal, cache: "no-store" });
+        const data = await requestJson<{ version: number; samples: ClientSample[]; buckets?: Record<string, ClientBucket[]> }>(probePath("/api/client-latency/v1/samples?summary=1"), { signal: controller.signal, cache: "no-store" });
         if (data.version !== 1 || !Array.isArray(data.samples)) throw new Error("invalid response");
         if (active) { setSamples(data.samples); setBuckets(data.buckets ?? {}); setAvailable(true); }
       } catch {
@@ -170,7 +171,7 @@ export function ClientLatencyDialog({ group, onClose }: { group: ClientGroup; on
           do {
             const query = new URLSearchParams({ paged: "1", limit: "1000", group: group.id });
             if (cursor) query.set("cursor", cursor);
-            const data = await requestJson<{ version: number; samples: ClientSample[]; next_cursor: string | null; snapshot: number }>(`/api/client-latency/v1/samples?${query}`, { signal: controller.signal, cache: "no-store" });
+            const data = await requestJson<{ version: number; samples: ClientSample[]; next_cursor: string | null; snapshot: number }>(probePath(`/api/client-latency/v1/samples?${query}`), { signal: controller.signal, cache: "no-store" });
             if (data.version !== 1 || !Array.isArray(data.samples) || !Number.isSafeInteger(data.snapshot) || data.snapshot < 0 || (data.next_cursor !== null && typeof data.next_cursor !== "string")) throw new Error("invalid response");
             if (snapshot !== undefined && snapshot !== data.snapshot) throw new Error("snapshot changed");
             snapshot = data.snapshot;
@@ -187,7 +188,7 @@ export function ClientLatencyDialog({ group, onClose }: { group: ClientGroup; on
           let more: boolean;
           do {
             const query = new URLSearchParams({ after: String(next), limit: "1000", group: group.id });
-            const data = await requestJson<{ version: number; samples: ClientSample[]; next_after: number; has_more: boolean }>(`/api/client-latency/v1/samples?${query}`, { signal: controller.signal, cache: "no-store" });
+            const data = await requestJson<{ version: number; samples: ClientSample[]; next_after: number; has_more: boolean }>(probePath(`/api/client-latency/v1/samples?${query}`), { signal: controller.signal, cache: "no-store" });
             if (data.version !== 1 || !Array.isArray(data.samples) || !Number.isSafeInteger(data.next_after) || data.next_after < next || typeof data.has_more !== "boolean" || (data.has_more && data.next_after === next)) throw new Error("invalid response");
             added.push(...data.samples);
             next = data.next_after;

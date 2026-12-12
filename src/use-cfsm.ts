@@ -1,5 +1,6 @@
 ﻿import { useEffect, useState } from "react";
 import { requestJson } from "./request-json";
+import { probePath } from "./probe-path";
 import type { ProbeServer } from "./types";
 
 export function useCfsmNodes() {
@@ -9,7 +10,7 @@ export function useCfsmNodes() {
     let timer: number | undefined;
     const load = async () => {
       try {
-        const result = await requestJson<{ servers: ProbeServer[] }>("/api/cfsm/nodes", { cache: "no-store", signal: controller.signal });
+        const result = await requestJson<{ servers: ProbeServer[] }>(probePath("/api/cfsm/nodes"), { cache: "no-store", signal: controller.signal });
         if (!controller.signal.aborted && Array.isArray(result.servers)) {
           setServers(result.servers);
           // With no configuration, check once per page load instead of polling forever.

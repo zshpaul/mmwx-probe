@@ -61,18 +61,19 @@ const root = new URL("../", import.meta.url);
 const sw = await readFile(new URL("public/sw.js", root), "utf8");
 const shell = runInNewContext(`${sw}\nAPP_SHELL`, { self: { addEventListener() {} } });
 for (const path of shell) {
-  assert.ok(path.startsWith("/") && !path.includes(".."), `Safe shell path ${path}`);
-  const contents = await readFile(new URL(path === "/" ? "index.html" : `public${path}`, root));
+  assert.ok(path.startsWith("/probe/") && !path.includes(".."), `Safe shell path ${path}`);
+  const contents = await readFile(new URL(path === "/probe/" ? "index.html" : `public/${path.slice("/probe/".length)}`, root));
   assert.ok(contents.length > 0, `App shell asset exists: ${path}`);
 }
 const manifest = JSON.parse(await readFile(new URL("public/manifest.json", root), "utf8"));
 assert.equal(manifest.name, "ZSH");
 assert.equal(manifest.short_name, "ZSH");
-assert.equal(manifest.start_url, "/");
-assert.equal(manifest.scope, "/");
+assert.equal(manifest.start_url, "/probe/");
+assert.equal(manifest.scope, "/probe/");
 assert.equal(manifest.display, "standalone");
 for (const icon of manifest.icons) {
-  const bytes = await readFile(new URL(`public${icon.src}`, root));
+  const rel = icon.src.startsWith("/probe/") ? icon.src.slice("/probe/".length) : icon.src.slice(1);
+  const bytes = await readFile(new URL(`public/${rel}`, root));
   const decoded = decodePng(bytes);
   assert.equal(`${decoded.width}x${decoded.height}`, icon.sizes);
   const damaged = Buffer.from(bytes);
@@ -90,5 +91,5 @@ for (const name of ["application-name", "apple-mobile-web-app-title"]) {
   assert.ok(html.includes(`name="${name}" content="ZSH"`));
 }
 for (const size of [192, 512]) {
-  assert.ok(html.includes(`rel="icon" type="image/png" sizes="${size}x${size}" href="/icons/icon-${size}.png"`));
+  assert.ok(html.includes(`rel="icon" type="image/png" sizes="${size}x${size}" href="/probe/icons/icon-${size}.png"`));
 }

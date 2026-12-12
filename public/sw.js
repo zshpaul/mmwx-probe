@@ -1,13 +1,13 @@
-const CACHE_NAME = "mmwx-probe-pwa-v7";
+const CACHE_NAME = "mmwx-probe-pwa-v8";
 const APP_SHELL = [
-  "/",
-  "/manifest.json",
-  "/favicon.svg",
-  "/icons/icon-192.png",
-  "/icons/icon-512.png",
-  "/icons/maskable-icon-192.png",
-  "/icons/maskable-icon-512.png",
-  "/icons/apple-touch-icon.png",
+  "/probe/",
+  "/probe/manifest.json",
+  "/probe/favicon.svg",
+  "/probe/icons/icon-192.png",
+  "/probe/icons/icon-512.png",
+  "/probe/icons/maskable-icon-192.png",
+  "/probe/icons/maskable-icon-512.png",
+  "/probe/icons/apple-touch-icon.png",
 ];
 
 self.addEventListener("install", (event) => {
@@ -37,7 +37,8 @@ self.addEventListener("fetch", (event) => {
   if (
     request.method !== "GET" ||
     url.origin !== self.location.origin ||
-    url.pathname.startsWith("/api/")
+    !url.pathname.startsWith("/probe/") ||
+    url.pathname.startsWith("/probe/api/")
   ) {
     return;
   }

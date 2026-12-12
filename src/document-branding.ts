@@ -1,3 +1,5 @@
+import { probePath } from "./probe-path";
+
 export const DEFAULT_PROBE_TITLE = "妙妙屋X";
 export const DEFAULT_PROBE_ICON = "/favicon.svg";
 
@@ -13,5 +15,5 @@ export function applyProbeDocumentBranding(title?: string, icon?: string) {
     favicon.rel = "icon";
     document.head.appendChild(favicon);
   }
-  favicon.href = icon?.trim() || DEFAULT_PROBE_ICON;
+  favicon.href = icon?.trim() || probePath(DEFAULT_PROBE_ICON);
 }

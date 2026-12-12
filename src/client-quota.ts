@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { bwhUsGroupId } from "./client-latency-prices";
+import { probePath } from "./probe-path";
 
 export type ClientQuota = {
   version: 1; group_id: string; revision: number; updated_at: string;
@@ -16,7 +17,7 @@ export function useClientQuota(groupId = bwhUsGroupId, enabled = true): ClientQu
     const controller = new AbortController();
     const load = async () => {
       try {
-        const response = await fetch(`/api/client-quota/v1/snapshot?group_id=${encodeURIComponent(groupId)}`, { signal: controller.signal, cache: "no-store" });
+        const response = await fetch(probePath(`/api/client-quota/v1/snapshot?group_id=${encodeURIComponent(groupId)}`), { signal: controller.signal, cache: "no-store" });
         if (!response.ok) return;
         const value = await response.json() as { version: number; snapshot: ClientQuota | null };
         if (active && value.version === 1 && (!value.snapshot || value.snapshot.group_id === groupId)) setQuota(value.snapshot ?? undefined);

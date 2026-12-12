@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <title>zsh-web.uk 服务导航</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="page">
+      <header class="masthead">
+        <a class="domain-mark" href="/">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="7" rx="2" />
+            <rect x="3" y="13" width="18" height="7" rx="2" />
+            <path d="M7 7.5h.01M7 16.5h.01" />
+          </svg>
+          <span>zsh-web.uk</span>
+        </a>
+        <span class="masthead-meta">统一主域入口</span>
+      </header>
+
+      <section class="hero" aria-labelledby="hero-title">
+        <div>
+          <h1 id="hero-title">节点监测与模型配额入口</h1>
+          <p>第一批已将节点探针与配额面板并入同一主域路径，其余四项服务仍沿用各自现有子域名并按批次迁入。</p>
+        </div>
+        <dl class="hero-summary" aria-label="迁移进度">
+          <div class="hero-stat">
+            <dt>当前主域已上线</dt>
+            <dd>2 项</dd>
+          </div>
+          <div class="hero-stat">
+            <dt>待后续批次迁入</dt>
+            <dd>4 项</dd>
+          </div>
+        </dl>
+      </section>
+
+      <main>
+        <section class="section" aria-labelledby="batch1-heading">
+          <div class="section-header">
+            <h2 id="batch1-heading">第一批主域入口</h2>
+            <p>已挂载于 https://zsh-web.uk 相同域名路径下</p>
+          </div>
+
+          <div class="primary-grid">
+            <a class="service-panel" href="/probe/">
+              <div>
+                <div class="service-top">
+                  <span class="service-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M3 12h4l3-7 4 14 3-7h4" />
+                    </svg>
+                  </span>
+                  <span class="badge badge-live">已迁入主域</span>
+                </div>
+                <h3>MMWX Probe 节点探针</h3>
+                <p>查看实时节点在线状态、三网延迟趋势、历史负载以及客户端测速矩阵。</p>
+              </div>
+              <div class="service-foot">
+                <span class="route-path">/probe/</span>
+                <span class="action-label">
+                  <span>打开探针</span>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M5 12h14" />
+                    <path d="m13 5 7 7-7 7" />
+                  </svg>
+                </span>
+              </div>
+            </a>
+
+            <a class="service-panel" href="/quota/">
+              <div>
+                <div class="service-top">
+                  <span class="service-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M12 20V10" />
+                      <path d="M18 20V4" />
+                      <path d="M6 20v-4" />
+                    </svg>
+                  </span>
+                  <span class="badge badge-live">已迁入主域</span>
+                </div>
+                <h3>AI 配额看板</h3>
+                <p>需要提供令牌后通过请求头鉴权读取各模型额度余量与刷新时间，不暴露 URL 参数凭据。</p>
+              </div>
+              <div class="service-foot">
+                <span class="route-path">/quota/</span>
+                <span class="action-label">
+                  <span>打开配额</span>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M5 12h14" />
+                    <path d="m13 5 7 7-7 7" />
+                  </svg>
+                </span>
+              </div>
+            </a>
+          </div>
+        </section>
+
+        <section class="section" aria-labelledby="batch2-heading">
+          <div class="section-header">
+            <h2 id="batch2-heading">待迁入服务</h2>
+            <p>以下四项暂未挂载到主域子路径，仍通过各自原有子域提供访问与鉴权</p>
+          </div>
+
+          <ul class="pending-list">
+            <li class="pending-row">
+              <div class="pending-name">
+                <strong>MMWX 主控面板</strong>
+                <code>规划路径 /mmw/</code>
+              </div>
+              <p class="pending-desc">现有控制台与 Passkey 主控页面仍位于原域名，本批未改动。</p>
+              <span class="badge badge-pending">待迁入，原入口可用</span>
+              <a class="pending-link" href="https://mmw.zsh-web.uk/" target="_blank" rel="noopener noreferrer">
+                <span>mmw.zsh-web.uk</span>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M15 3h6v6" />
+                  <path d="M10 14 21 3" />
+                  <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+                </svg>
+              </a>
+            </li>
+
+            <li class="pending-row">
+              <div class="pending-name">
+                <strong>Magpie 接口网关</strong>
+                <code>规划路径 /magpie/</code>
+              </div>
+              <p class="pending-desc">当前为带令牌鉴权的 API 子域入口，后续批次另行迁入路径。</p>
+              <span class="badge badge-pending">待迁入，鉴权入口</span>
+              <a class="pending-link" href="https://magpie.zsh-web.uk/" target="_blank" rel="noopener noreferrer">
+                <span>magpie.zsh-web.uk</span>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M15 3h6v6" />
+                  <path d="M10 14 21 3" />
+                  <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+                </svg>
+              </a>
+            </li>
+
+            <li class="pending-row">
+              <div class="pending-name">
+                <strong>Magpie 管理台</strong>
+                <code>规划路径 /magpie-admin/</code>
+              </div>
+              <p class="pending-desc">独立登录门禁仍由现有管理子域承载，暂未并入主域路由。</p>
+              <span class="badge badge-pending">待迁入，原入口可用</span>
+              <a class="pending-link" href="https://admin-magpie.zsh-web.uk/" target="_blank" rel="noopener noreferrer">
+                <span>admin-magpie.zsh-web.uk</span>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M15 3h6v6" />
+                  <path d="M10 14 21 3" />
+                  <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+                </svg>
+              </a>
+            </li>
+
+            <li class="pending-row">
+              <div class="pending-name">
+                <strong>Wallos 订阅账单</strong>
+                <code>规划路径 /wallos/</code>
+              </div>
+              <p class="pending-desc">现有登录页面保留在原域名，需随下批改造绝对路径与持久化会话。</p>
+              <span class="badge badge-pending">待迁入，原入口可用</span>
+              <a class="pending-link" href="https://wallos.zsh-web.uk/" target="_blank" rel="noopener noreferrer">
+                <span>wallos.zsh-web.uk</span>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M15 3h6v6" />
+                  <path d="M10 14 21 3" />
+                  <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+                </svg>
+              </a>
+            </li>
+          </ul>
+        </section>
+      </main>
+
+      <footer class="footer">
+        <span>https://zsh-web.uk（首页不注册 Service Worker）</span>
+        <span>旧探针入口 https://probe.zsh-web.uk 在验收期间保持兼容</span>
+      </footer>
+    </div>
+  </body>
+</html>

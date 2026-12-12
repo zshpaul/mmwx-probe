@@ -3,6 +3,7 @@ import { siAlpinelinux, siArchlinux, siCentos, siDebian, siFedora, siLinux, siRo
 import type { ProbeServer } from "./types";
 import { locationName } from "./emerald-model";
 import { extractRegionFromNodeName } from "./country-flag";
+import { probePath } from "./probe-path";
 
 export function OsIcon({ os }: { os?: string }) {
   if (!os) return null;
@@ -14,5 +15,5 @@ export function RegionFlag({ server }: { server: Partial<ProbeServer> }) {
   const code = [server.region_country, server.region, extractRegionFromNodeName(server.name || "")?.countryCode].find(code => code && /^[a-z]{2}$/i.test(code));
   if (!code) return null;
   const file = [...code.toUpperCase()].map(character => (character.charCodeAt(0) + 127397).toString(16)).join("-");
-  return <img className="region-flag" src={`/twemoji/svg/${file}.svg`} alt={locationName(server) || code} title={locationName(server) || code} />;
+  return <img className="region-flag" src={probePath(`/twemoji/svg/${file}.svg`)} alt={locationName(server) || code} title={locationName(server) || code} />;
 }

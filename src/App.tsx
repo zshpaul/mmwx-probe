@@ -19,6 +19,7 @@ import { ClientLatencyDialog, ClientLatencySummary, clientPresence, useClientLat
 import { bwhUsGroupId, clientGroupDateRemaining, clientGroupPrice, dmitUsGroupId } from "./client-latency-prices";
 import { quotaUsage, useClientQuota, type ClientQuota, type QuotaMode } from "./client-quota";
 import { useClientRate, type ClientRate, type RatePresence } from "./client-rate";
+import { probePath } from "./probe-path";
 
 // Populate only after a client identity has been persisted and verified.
 export const configuredClientGroups: ReadonlyArray<{ id: string; alias: string; quotaMode: QuotaMode; quotaEnabled?: boolean }> = [
@@ -163,7 +164,7 @@ export function App() {
     <VisitorInfo onVisitor={setVisitor} />
     {selectedClient && <ClientLatencyDialog group={selectedClient} onClose={() => setClientDialog(undefined)} />}
     {pingIndex !== undefined && <PingDialog server={servers[pingIndex]} index={pingIndex} onClose={() => setPingNode(undefined)} />}
-    <footer><span>Powered by MMWX Probe</span><span className="connection" title={updatedAt ? `更新于 ${new Date(updatedAt).toLocaleTimeString("zh-CN")}` : undefined}><span className={`status-dot ${error ? "down" : connection === "live" ? "" : "pending"}`} />{error ? "连接异常" : connection === "live" ? "实时连接" : "HTTP 轮询"}</span><a href="/THIRD_PARTY_NOTICES.txt" target="_blank" rel="noreferrer">Theme by Emerald</a></footer>
+    <footer><span>Powered by MMWX Probe</span><span className="connection" title={updatedAt ? `更新于 ${new Date(updatedAt).toLocaleTimeString("zh-CN")}` : undefined}><span className={`status-dot ${error ? "down" : connection === "live" ? "" : "pending"}`} />{error ? "连接异常" : connection === "live" ? "实时连接" : "HTTP 轮询"}</span><a href={probePath("/THIRD_PARTY_NOTICES.txt")} target="_blank" rel="noreferrer">Theme by Emerald</a></footer>
     {scrolled && <button className="back-top icon-button" aria-label="返回顶部" title="返回顶部" onClick={() => window.scrollTo({ top: 0, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" })}><ArrowUp size={16} /></button>}
   </div></>;
 }

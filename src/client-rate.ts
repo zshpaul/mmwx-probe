@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { bwhUsGroupId } from "./client-latency-prices";
+import { probePath } from "./probe-path";
 
 export type ClientRate = { observed_at: string; upload_bps: number; download_bps: number };
 export type RatePresence = { state: "online" | "offline" | "unknown"; observedAt?: string };
@@ -36,7 +37,7 @@ export function useClientRate(groupId = bwhUsGroupId): { rate?: ClientRate; pres
       const started = performance.now();
       reachable = false;
       try {
-        const response = await fetch(`/api/client-rate/v1/snapshot?group_id=${encodeURIComponent(groupId)}`, { signal: controller.signal, cache: "no-store" });
+        const response = await fetch(probePath(`/api/client-rate/v1/snapshot?group_id=${encodeURIComponent(groupId)}`), { signal: controller.signal, cache: "no-store" });
         if (!response.ok) throw new Error("request failed");
         const value = await response.json() as RateResponse;
         if (!active || requestNumber !== sequence) return;

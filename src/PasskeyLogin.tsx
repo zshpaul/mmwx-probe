@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { startAuthentication } from "@simplewebauthn/browser";
 import { KeyRound } from "lucide-react";
+import { probePath } from "./probe-path";
 
 // 外置探针的 passkey 登录。
 //
@@ -50,7 +51,7 @@ export function PasskeyLogin() {
     setBusy(true);
     setError(null);
     try {
-      const beginRes = await post("/api/login/passkey/begin", {
+      const beginRes = await post(probePath("/api/login/passkey/begin"), {
         remember_me: true,
       });
       if (!beginRes.ok) {
@@ -62,7 +63,7 @@ export function PasskeyLogin() {
       const assertion = await startAuthentication({ optionsJSON: options });
 
       const finishRes = await post(
-        `/api/login/passkey/finish?session=${encodeURIComponent(session)}`,
+        probePath(`/api/login/passkey/finish?session=${encodeURIComponent(session)}`),
         assertion,
       );
       if (!finishRes.ok) {

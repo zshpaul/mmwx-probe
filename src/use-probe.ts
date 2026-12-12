@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { ProbeAppearance, ProbePayload, ThemeName } from "./types";
 import { normalizeColorMode, type ProbeColorMode } from "./theme-preference";
 import { requestJson } from "./request-json";
+import { probePath } from "./probe-path";
 
 const APPEARANCE_CACHE = "mmwx-probe-appearance";
 const COLOR_MODE_PREFERENCE = "mmwx-probe-color-mode";
@@ -96,7 +97,7 @@ export function useProbe(): { data?: ProbePayload; error?: string; connection: "
       pending = true;
       const startedAt = Date.now();
       try {
-        const payload = await requestJson<ProbePayload>("/api/probe", { cache: "no-store", signal: controller.signal });
+        const payload = await requestJson<ProbePayload>(probePath("/api/probe"), { cache: "no-store", signal: controller.signal });
         if (lastFrame <= startedAt) {
           accept(payload);
           if (!stopped) setConnection("polling");
@@ -123,7 +124,7 @@ export function useProbe(): { data?: ProbePayload; error?: string; connection: "
       if (stopped) return;
       try {
         const protocol = location.protocol === "https:" ? "wss:" : "ws:";
-        const socket = new WebSocket(`${protocol}//${location.host}/api/stream`);
+        const socket = new WebSocket(`${protocol}//${location.host}${probePath("/api/stream")}`);
         ws = socket;
         openedAt = Date.now();
         socket.onmessage = (event) => {

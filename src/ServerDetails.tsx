@@ -6,6 +6,7 @@ import { OsIcon, RegionFlag } from "./ServerSymbols";
 import { PingHistory } from "./EmeraldPing";
 import { billableTraffic, cfsmTrafficQuantity, trafficReading, trafficUsageLabel } from "./traffic-display";
 import { requestJson } from "./request-json";
+import { probePath } from "./probe-path";
 import { bytes, detailRanges, historyRows, isNumber, nodeLocation, percent, priceCards, ratio, requestRange, speed, uptime, type DetailRange, type SystemResponse } from "./emerald-model";
 const Trend = lazy(() => import("./Trend"));
 type InfoItem = { label: string; value?: ReactNode; icon: LucideIcon; wide?: boolean; title?: string; progress?: number; aside?: string };
@@ -31,7 +32,7 @@ export function ServerDetails({ server, index, updatedAt }: { server: ProbeServe
       if (pending) return;
       pending = true;
       try {
-        const body = server.cfsm_id ? await cfsmSystemHistory(server.cfsm_id, range, controller.signal) : await requestJson<SystemResponse>(`/api/series?server=${index}&range=${requestRange(range)}&metric=system`, {
+        const body = server.cfsm_id ? await cfsmSystemHistory(server.cfsm_id, range, controller.signal) : await requestJson<SystemResponse>(probePath(`/api/series?server=${index}&range=${requestRange(range)}&metric=system`), {
           signal: controller.signal, cache: "no-store",
         });
         if (!body || body.success === false || !body.series || typeof body.series !== "object" || Object.values(body.series).some(points => points !== undefined && (!Array.isArray(points) || points.some(point => !point || typeof point.t !== "number")))) throw new Error("历史响应格式无效");

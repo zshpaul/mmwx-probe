@@ -1,5 +1,6 @@
 import type { ProbeBucket, ProbePingSeries } from "./types";
 import { requestJson } from "./request-json";
+import { probePath } from "./probe-path";
 import { requestRange, type DetailRange } from "./emerald-model";
 
 export const validLatency = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0;
@@ -48,7 +49,7 @@ export function pingSampleTooltip(time: number | undefined, value: number | unde
 }
 export type PingResponse = { success?: boolean; generated_at?: number; bucket_sec?: number; buckets?: number; series?: ProbePingSeries; all_series?: ProbePingSeries[] };
 export async function fetchPingHistory(index: number, range: DetailRange, signal: AbortSignal): Promise<PingResponse> {
-  const body = await requestJson<PingResponse>(`/api/series?server=${index}&range=${requestRange(range)}&all=1`, { signal, cache: "no-store" });
+  const body = await requestJson<PingResponse>(probePath(`/api/series?server=${index}&range=${requestRange(range)}&all=1`), { signal, cache: "no-store" });
   const series = body?.all_series ?? (body?.series ? [{ ...body.series, key: "__avg__", label: "平均" }] : undefined);
   if (!body || body.success === false || !Array.isArray(series) || series.some(item => !item || !Array.isArray(item.buckets) || item.buckets.some(point => !point || typeof point.ms !== "number" || typeof point.loss !== "number"))) throw new Error("Invalid ping history");
   if (!validLatency(body.generated_at) || !validLatency(body.bucket_sec) || body.bucket_sec === 0) throw new Error("Missing ping timing");

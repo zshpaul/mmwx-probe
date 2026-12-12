@@ -1,4 +1,5 @@
 ﻿import { requestJson } from "./request-json";
+import { probePath } from "./probe-path";
 import type { ProbeServer } from "./types";
 import type { SystemResponse } from "./emerald-model";
 import type { PingResponse } from "./emerald-ping";
@@ -6,7 +7,7 @@ import type { PingResponse } from "./emerald-ping";
 type Sample = { minute: number; server: ProbeServer };
 type History = { generated_at: number; bucket_sec: number; samples: Sample[]; ipv6_nodes?: boolean };
 export async function cfsmHistory(id: string, range: string, signal: AbortSignal): Promise<History> {
-  return requestJson(`/api/cfsm/history?id=${encodeURIComponent(id)}&range=${encodeURIComponent(range)}`, { signal, cache: "no-store" });
+  return requestJson(probePath(`/api/cfsm/history?id=${encodeURIComponent(id)}&range=${encodeURIComponent(range)}`), { signal, cache: "no-store" });
 }
 export async function cfsmSystemHistory(id: string, range: string, signal: AbortSignal): Promise<SystemResponse> {
   const data = await cfsmHistory(id, range, signal);

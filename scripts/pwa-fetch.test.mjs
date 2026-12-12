@@ -16,7 +16,7 @@ runInNewContext(source, {
     match: async () => { cacheReads++; return Response.json({ name: "Old cached name" }); },
   },
 });
-async function request(path = "/manifest.json") {
+async function request(path = "/probe/manifest.json") {
   let response;
   handlers.get("fetch")({
     request: { url: `https://probe.example${path}`, method: "GET", mode: "cors" },
@@ -34,4 +34,7 @@ assert.equal(cacheReads, 1, "Offline fallback can retain old metadata");
 network = async () => new Response("not found", { status: 404 });
 assert.equal((await request()).status, 404);
 assert.equal(cacheReads, 1, "HTTP failure must not turn into app-shell HTML");
+assert.equal(await request("/probe/api/probe"), undefined);
 assert.equal(await request("/api/probe"), undefined);
+assert.equal(await request("/"), undefined);
+assert.equal(await request("/quota/"), undefined);

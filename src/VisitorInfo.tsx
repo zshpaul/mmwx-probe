@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Globe2, Monitor, Network } from "lucide-react";
 import { visitorBrowser, visitorLocation, type VisitorData } from "./visitor-model";
 import { requestJson } from "./request-json";
+import { probePath } from "./probe-path";
 
 export function VisitorInfo({ onVisitor }: { onVisitor: (visitor: VisitorData) => void }) {
   const [visitor, setVisitor] = useState<VisitorData>();
@@ -10,7 +11,7 @@ export function VisitorInfo({ onVisitor }: { onVisitor: (visitor: VisitorData) =
   useEffect(() => {
     const controller = new AbortController();
     let active = true;
-    void requestJson<Record<string, unknown>>("/api/visitor", { cache: "no-store", signal: controller.signal }, 8000)
+    void requestJson<Record<string, unknown>>(probePath("/api/visitor"), { cache: "no-store", signal: controller.signal }, 8000)
       .then(payload => {
         const value: VisitorData = {
           countryCode: typeof payload.countryCode === "string" && /^[A-Z]{2}$/.test(payload.countryCode) ? payload.countryCode : "",
