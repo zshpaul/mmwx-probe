@@ -141,7 +141,7 @@ assert.match(manifest, /android\.intent\.action\.MY_PACKAGE_REPLACED/);
 const gradleConfig = readFileSync(join(androidRoot, "app", "build.gradle.kts"), "utf8");
 assert.match(gradleConfig, /applicationId\s*=\s*"com\.mmwx\.probe\.widget"/);
 const vcMatch = gradleConfig.match(/versionCode\s*=\s*(\d+)/);
-assert.ok(vcMatch && Number(vcMatch[1]) >= 2, "versionCode must be >= 2 for in-place upgrade");
+assert.ok(vcMatch && Number(vcMatch[1]) >= 3, "versionCode must be >= 3 for traffic-bar in-place upgrade");
 
 // 7. Verify MainWebActivity never accesses WIDGET_TOKEN, ignores SSL errors, or inflates WebView eagerly
 const mainWeb = readFileSync(join(javaRoot, "com/mmwx/probe/widget/ui/MainWebActivity.kt"), "utf8");
@@ -160,10 +160,12 @@ const apiClient = readFileSync(join(javaRoot, "com/mmwx/probe/widget/data/Widget
 assert.equal(/\b(Origin|Referer|Sec-Fetch-Site)\b/i.test(apiClient), false, "Native API client must not spoof browser origin headers");
 assert.ok(apiClient.includes("/api/widget/v1/summary") || readFileSync(join(javaRoot, "com/mmwx/probe/widget/data/WidgetModels.kt"), "utf8").includes("/api/widget/v1/summary"));
 
-// 9. Verify row layout has no CPU/Memory progress bars and fixture matches lean schema
+// 9. Verify row layout renders traffic text + horizontal ProgressBar without CPU/Memory fields
 const rowLayout = readFileSync(join(resRoot, "layout/widget_cfmonitor_row.xml"), "utf8");
-assert.equal(/ProgressBar/.test(rowLayout), false, "widget_cfmonitor_row.xml must not contain CPU/Memory ProgressBars");
+assert.equal(/row_cpu|row_mem/i.test(rowLayout), false, "widget_cfmonitor_row.xml must not contain CPU/Memory views");
 assert.match(rowLayout, /@\+id\/row_traffic/);
+assert.match(rowLayout, /<ProgressBar[\s\S]*?@\+id\/row_traffic_bar/);
+assert.ok(defined.drawable.has("progress_traffic"), "progress_traffic drawable must exist");
 
 const fixture = JSON.parse(readFileSync(join(androidRoot, "fixtures", "sample-summary.json"), "utf8"));
 assert.equal(fixture.version, 1);

@@ -32,7 +32,7 @@
 | 行状态点 | 绿点 / 红点 | `nodes[].online` | 服务器 `online` / 客户端组新鲜速率或测速心跳 |
 | 行旗帜/图标 | `🇺🇸` 或 `🌐` | `nodes[].flag_emoji` / `country_code` | `region_country` → `region` → 名称前缀国旗 / 后缀地区码 |
 | 行名称 | `KUROIT-US` | `nodes[].name` | 节点名称（已去除重复前缀国旗） |
-| 行流量情况 | `131G/2T` / `14.8G/100G` | `nodes[].traffic_used_bytes` / `traffic_total_bytes` / `traffic_unit_base` | `billableTraffic` / `cfsm_traffic` / `client_quota` |
+| 行流量情况 | `131G/2T` + 横向进度条 | `nodes[].traffic_used_bytes` / `traffic_total_bytes` / `traffic_pct` / `traffic_unit_base` | `billableTraffic` / `cfsm_traffic` / `client_quota`（`0..100` 钳位） |
 | 行延迟 | `49` / `—` | `nodes[].latency_ms` | 在线有效测点（排除 100% 丢包）均值 / 客户端最新测速 |
 | 行丢包率 | `0%` / `0.8%` | `nodes[].loss_pct` | 在线有效测点 `loss_pct` 均值 / 客户端近 10 次失败率 |
 
@@ -79,7 +79,7 @@ gradle assembleDebug
 
 > 注：本仓库未提交二进制 `gradle/wrapper/gradle-wrapper.jar`，可在已安装 Gradle 的环境中执行 `gradle wrapper` 生成，或直接由 Android Studio 打开同步。
 >
-> **覆盖升级说明**：当前 `applicationId` 保持为 `com.mmwx.probe.widget`、`versionCode` 为 `2`（`versionName = "0.2.0"`），并监听 `ACTION_MY_PACKAGE_REPLACED` 在覆盖安装后自动刷新已有桌面小组件及保留本地配置；只要新旧 APK 使用同一调试签名密钥（同机 `~/.android/debug.keystore`），即可不卸载直接覆盖安装。
+> **覆盖升级说明**：当前 `applicationId` 保持为 `com.mmwx.probe.widget`、`versionCode` 为 `3`（`versionName = "0.3.0"`），并监听 `ACTION_MY_PACKAGE_REPLACED` 在覆盖安装后自动刷新已有桌面小组件及保留本地配置；只要新旧 APK 使用同一调试签名密钥（同机 `~/.android/debug.keystore`），即可不卸载直接覆盖安装。
 
 ## 当前验证状态与限制
 

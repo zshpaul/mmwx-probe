@@ -68,7 +68,25 @@ private class CfmonitorRemoteViewsFactory(
                 node.trafficUsedBytes,
                 node.trafficTotalBytes,
                 node.trafficUnitBase,
+                node.trafficPct,
             ),
+        )
+        views.setTextColor(
+            R.id.row_traffic,
+            ContextCompat.getColor(
+                context,
+                if (node.online) R.color.text_secondary else R.color.text_muted,
+            ),
+        )
+        views.setProgressBar(
+            R.id.row_traffic_bar,
+            100,
+            WidgetFormatter.trafficProgressInt(
+                node.trafficPct,
+                node.trafficUsedBytes,
+                node.trafficTotalBytes,
+            ),
+            false,
         )
 
         views.setTextViewText(R.id.row_latency, WidgetFormatter.formatLatency(node.latencyMs))

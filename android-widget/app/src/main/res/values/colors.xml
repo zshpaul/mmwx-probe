@@ -13,8 +13,7 @@
     <color name="status_offline">#EF4444</color>
     <color name="speed_down">#16A34A</color>
     <color name="speed_up">#3B82F6</color>
-    <color name="bar_cpu">#3B82F6</color>
-    <color name="bar_mem">#8B5CF6</color>
+    <color name="bar_traffic">#7C3AED</color>
     <color name="latency_good">#16A34A</color>
     <color name="latency_warn">#D97706</color>
     <color name="latency_bad">#DC2626</color>

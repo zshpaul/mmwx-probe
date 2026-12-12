@@ -49,8 +49,15 @@ object WidgetFormatter {
         usedBytes: Long?,
         totalBytes: Long?,
         unitBase: Int = 1024,
+        trafficPct: Double? = null,
     ): String {
-        if (usedBytes == null && totalBytes == null) return "—"
+        if (usedBytes == null && totalBytes == null) {
+            return if (trafficPct != null && trafficPct.isFinite()) {
+                "${trafficPct.coerceIn(0.0, 100.0).roundToInt()}%"
+            } else {
+                "—"
+            }
+        }
         if (usedBytes == null && totalBytes != null && totalBytes > 0) {
             return "—/${formatCompactBytes(totalBytes, unitBase)}"
         }
@@ -58,8 +65,24 @@ object WidgetFormatter {
         return if (totalBytes != null && totalBytes > 0) {
             "$usedText/${formatCompactBytes(totalBytes, unitBase)}"
         } else {
-            usedText
+            "$usedText/—"
         }
+    }
+
+    fun trafficProgressInt(
+        trafficPct: Double?,
+        usedBytes: Long? = null,
+        totalBytes: Long? = null,
+    ): Int {
+        if (trafficPct != null && trafficPct.isFinite()) {
+            return trafficPct.coerceIn(0.0, 100.0).roundToInt()
+        }
+        if (usedBytes != null && usedBytes >= 0 && totalBytes != null && totalBytes > 0) {
+            return ((usedBytes.toDouble() / totalBytes.toDouble()) * 100.0)
+                .coerceIn(0.0, 100.0)
+                .roundToInt()
+        }
+        return 0
     }
 
     fun formatLatency(ms: Int?): String {
