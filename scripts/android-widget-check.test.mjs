@@ -124,15 +124,25 @@ for (const m of manifest.matchAll(/android:name="(\.[A-Za-z0-9_.]+)"/g)) {
   const expectedPath = join(javaRoot, ...fqcn.split(".")) + ".kt";
   assert.ok(statSync(expectedPath).isFile(), `Manifest component missing Kotlin source: ${expectedPath}`);
 }
-assert.match(manifest, /android:name="\.ui\.OpenPwaActivity"[\s\S]*?android:exported="false"/);
+assert.match(manifest, /android:name="\.ui\.MainWebActivity"[\s\S]*?android\.intent\.action\.MAIN/);
+assert.match(manifest, /android:name="\.ui\.WidgetConfigureActivity"[\s\S]*?android\.appwidget\.action\.APPWIDGET_CONFIGURE/);
 assert.match(manifest, /android:name="\.widget\.CfmonitorWidgetProvider"[\s\S]*?android:exported="true"/);
 
-// 7. Verify WidgetApiClient does not spoof Origin / Referer / Sec-Fetch-Site headers
+// 7. Verify MainWebActivity never accesses WIDGET_TOKEN or ignores SSL errors
+const mainWeb = readFileSync(join(javaRoot, "com/mmwx/probe/widget/ui/MainWebActivity.kt"), "utf8");
+assert.equal(/\b(getConfig|KEY_TOKEN|WIDGET_TOKEN)\b/.test(mainWeb), false, "MainWebActivity must never read widget token");
+assert.equal(/handler\??\.proceed\s*\(/.test(mainWeb), false, "MainWebActivity must never ignore SSL errors");
+assert.match(mainWeb, /handler\??\.cancel\s*\(/);
+assert.match(mainWeb, /domStorageEnabled\s*=\s*true/);
+assert.match(mainWeb, /javaScriptEnabled\s*=\s*true/);
+assert.match(mainWeb, /WEB_AUTHENTICATION_SUPPORT_FOR_BROWSER/);
+
+// 8. Verify WidgetApiClient does not spoof Origin / Referer / Sec-Fetch-Site headers
 const apiClient = readFileSync(join(javaRoot, "com/mmwx/probe/widget/data/WidgetApiClient.kt"), "utf8");
 assert.equal(/\b(Origin|Referer|Sec-Fetch-Site)\b/i.test(apiClient), false, "Native API client must not spoof browser origin headers");
 assert.ok(apiClient.includes("/api/widget/v1/summary") || readFileSync(join(javaRoot, "com/mmwx/probe/widget/data/WidgetModels.kt"), "utf8").includes("/api/widget/v1/summary"));
 
-// 8. Verify local fixture matches expected widget payload schema
+// 9. Verify local fixture matches expected widget payload schema
 const fixture = JSON.parse(readFileSync(join(androidRoot, "fixtures", "sample-summary.json"), "utf8"));
 assert.equal(fixture.version, 1);
 assert.equal(typeof fixture.enabled, "boolean");

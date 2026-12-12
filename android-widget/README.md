@@ -1,8 +1,11 @@
-# MMWX Probe Android Home-Screen Widget
+# MMWX Probe Android App & Home-Screen Widget
 
-`android-widget/` 是独立隔离的 Android Kotlin 主屏列表型小组件工程，对应本仓库（`mmwx-probe` Cloudflare Worker + React PWA，含可选 `cfsm-agent` 节点）。
+`android-widget/` 是独立隔离的 Android Kotlin 工程，在同一 APK 内同时封装了：
 
-> 注：本仓库代码内不含 `cfmonitor` 标识符；前端页面与 Worker 对应的是 `mmwx-probe`（MiaoMiaoWuX / `ZSH` 探针）。本小组件为原生客户端提供与主站一致的节点实时状态概览。
+1. **内置网页 App 入口（`MainWebActivity`）**：安全 WebView 封装现有 `mmwx-probe` React PWA；
+2. **主屏列表型小组件（`CfmonitorWidgetProvider`）**：桌面实时概览小组件，点击可直达统一网页入口。
+
+> 注：本仓库代码内不含 `cfmonitor` 标识符；前端页面与 Worker 对应的是 `mmwx-probe`（MiaoMiaoWuX / `ZSH` 探针）。本模块为原生客户端提供与主站一致的网页入口与桌面列表概览。
 
 ## 为什么新增 `/api/widget/v1/summary`
 
@@ -40,13 +43,24 @@ wrangler secret put WIDGET_TOKEN
 
 本地使用 `wrangler dev` 调试时，可在 `.dev.vars` 中设置 `WIDGET_TOKEN`（参考 `.dev.vars.example`）。
 
+## 网页 App 封装与安全边界（`MainWebActivity`）
+
+- **启动与配置**：`MainWebActivity` 为应用主入口（`MAIN` / `LAUNCHER`），首次未配置服务地址时展示配置引导页，支持保存与修改 HTTPS Base URL（本地调试允许 `localhost` / `127.0.0.1` / `10.0.2.2`）。
+- **WebView 能力**：启用 `javaScriptEnabled`、`domStorageEnabled`（`localStorage`）、`databaseEnabled`、首方 Cookie（禁用第三方 Cookie），并通过 `androidx.webkit` 在系统支持时开启 `WEB_AUTHENTICATION_SUPPORT_FOR_BROWSER`，支持 `mmwx-probe` 的 Passkey 登录流程及 `#mmwx_token=` / `/login` 鉴权跳转。
+- **安全约束**：
+  - 禁用 `file://`、`content://` 访问与混合内容（`MIXED_CONTENT_NEVER_ALLOW`），拒绝任何非法证书（`onReceivedSslError` 仅执行 `cancel()`）；
+  - 拦截并阻断 `javascript:` / `data:` / `file:` 等非 HTTP(S) 导航，外部 HTTP(S) 链接与 `target="_blank"` 交由系统浏览器打开；
+  - 顶部工具栏提供“在系统浏览器中打开”按钮，方便在旧版系统 WebView 不支持 Credential Manager 时完成 Passkey 登录；
+  - **严格隔离 `WIDGET_TOKEN`**：`MainWebActivity` 与 WebView 仅读取 `Base URL`，绝不读取、拼接或注入 `WIDGET_TOKEN` 到 APK 常量、URL 或网页环境。
+- **返回键与小组件联动**：`OnBackPressedCallback` 优先触发 `webView.goBack()`；点击桌面小组件顶部栏或节点行均打开统一应用内入口 `MainWebActivity`（`${baseUrl}/`）。
+
 ## 小组件行为与刷新限制
 
-- **渲染实现**：`AppWidgetProvider` (`CfmonitorWidgetProvider`) + `RemoteViews` + `RemoteViewsService` (`ListView`)，支持桌面可滚动节点列表与横竖向缩放。
+- **渲染实现**：`AppWidgetProvider` (`CfmonitorWidgetProvider`) + `RemoteViews` + `RemoteViewsService` (`ListView`)，支持桌面可滚动节点列表与横竖向缩放，默认浅色卡片（支持夜间模式）。
 - **配置界面**：`WidgetConfigureActivity` 支持填写服务 Base URL（仅允许 `https://`，本地调试允许 `localhost`/`10.0.2.2`/`127.0.0.1`）、`WIDGET_TOKEN`、刷新周期（15 / 30 / 60 分钟）、测试连接及保存。
 - **后台刷新频率**：受 Android `WorkManager` 系统约束，后台定时刷新最短周期为 **15 分钟**（无法实现也不承诺 2 秒后台轮询）；顶部时间显示上次获取数据的绝对时刻（`HH:mm`），避免 `RemoteViews` 静态显示“刚刚”失真，可随时点击小组件右上角刷新按钮触发 `OneTimeWorkRequest` 立即更新。
-- **点击打开 PWA**：
-  - 点击顶部栏或任意节点行均通过内部显式 `OpenPwaActivity` 打开 `${baseUrl}/`（PWA 首页），兼容 Android 14+ `FLAG_MUTABLE` 安全限制。
+- **点击跳转**：
+  - 点击小组件顶部栏或任意节点行均打开应用内统一网页入口 `MainWebActivity`（加载 `${baseUrl}/`，不传递任何 `WIDGET_TOKEN`）。
   - 说明：`src/server-detail-route.ts` 仅识别 `#/server/<index>` 数字下标，而小组件后台快照与网页实时列表顺序可能存在时间差或混合排序，因此当前版本统一打开 PWA 首页，避免跳入错误节点或失效路由。
 
 ## 构建与运行（需 Android Studio / JDK 17 / Android SDK 35）
@@ -67,7 +81,7 @@ gradle assembleDebug
 - **已验证**：
   - Worker `/api/widget/v1/summary` 鉴权、合并上游与 CFSM 节点、字段映射与安全不泄密（`scripts/widget.test.mjs`）；
   - Android Manifest、XML 资源引用完整性、`RemoteViews` 标签白名单及本地固定样例 `fixtures/sample-summary.json` 契约检查（`scripts/android-widget-check.test.mjs`）；
-  - Android Gradle 构建与 Kotlin 单测：`gradle testDebugUnitTest assembleDebug` 编译通过并产出 `app-debug.apk`（`WidgetModelsAndFormatterTest` 3/3 通过）；
+  - Android Gradle 构建与 Kotlin 单测：`gradle testDebugUnitTest assembleDebug` 编译通过并产出 `app-debug.apk`（`WidgetModelsAndFormatterTest` 4/4 通过）；
   - 全仓库 TypeScript `tsc --noEmit` 与现有测试套件。
 - **未验证（受限于当前环境无物理设备且 BIOS/固件未开启硬件虚拟化 `VirtualizationFirmwareEnabled=False`，无法启动 Android 模拟器）**：
   - Android 真机或模拟器桌面添加小组件、缩放布局、至少 5 行节点滚动展示、定时唤醒与点击跳转 PWA 实测及截图。

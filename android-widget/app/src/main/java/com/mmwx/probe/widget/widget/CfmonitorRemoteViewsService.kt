@@ -9,9 +9,7 @@ import androidx.core.content.ContextCompat
 import com.mmwx.probe.widget.R
 import com.mmwx.probe.widget.data.WidgetConfigStore
 import com.mmwx.probe.widget.data.WidgetFormatter
-import com.mmwx.probe.widget.data.WidgetModelsParser
 import com.mmwx.probe.widget.data.WidgetNode
-import com.mmwx.probe.widget.ui.OpenPwaActivity
 
 class CfmonitorRemoteViewsService : RemoteViewsService() {
     override fun onGetViewFactory(intent: Intent): RemoteViewsFactory {
@@ -90,10 +88,7 @@ private class CfmonitorRemoteViewsFactory(
 
         if (baseUrl.isNotBlank()) {
             val fillInIntent = Intent().apply {
-                putExtra(
-                    OpenPwaActivity.EXTRA_TARGET_URL,
-                    WidgetModelsParser.buildPwaUrl(baseUrl),
-                )
+                putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
             }
             views.setOnClickFillInIntent(R.id.row_root, fillInIntent)
         }

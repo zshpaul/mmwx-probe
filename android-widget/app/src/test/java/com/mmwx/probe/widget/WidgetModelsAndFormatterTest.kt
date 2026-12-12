@@ -1,5 +1,7 @@
 package com.mmwx.probe.widget
 
+import com.mmwx.probe.widget.data.NavigationDecision
+import com.mmwx.probe.widget.data.WebNavigationPolicy
 import com.mmwx.probe.widget.data.WidgetFormatter
 import com.mmwx.probe.widget.data.WidgetModelsParser
 import com.mmwx.probe.widget.data.WidgetNode
@@ -109,5 +111,47 @@ class WidgetModelsAndFormatterTest {
         assertEquals("0%", WidgetFormatter.formatLoss(0.0))
         assertEquals("0.8%", WidgetFormatter.formatLoss(0.8))
         assertEquals("07:05", WidgetFormatter.formatUpdatedClock(1797059100000L, ZoneOffset.UTC))
+    }
+
+    @Test
+    fun navigationPolicyEnforcesHttpsAndHandlesPasskeyAndExternalLinks() {
+        assertTrue(WebNavigationPolicy.isAllowedAppUrl("https://probe.example.com"))
+        assertTrue(WebNavigationPolicy.isAllowedAppUrl("http://127.0.0.1:8787"))
+        assertTrue(WebNavigationPolicy.isAllowedAppUrl("http://10.0.2.2:8787"))
+        assertFalse(WebNavigationPolicy.isAllowedAppUrl("http://probe.example.com"))
+        assertFalse(WebNavigationPolicy.isAllowedAppUrl("file:///etc/passwd"))
+        assertFalse(WebNavigationPolicy.isAllowedAppUrl("javascript:alert(1)"))
+
+        assertEquals(
+            NavigationDecision.ALLOW_IN_WEBVIEW,
+            WebNavigationPolicy.decideNavigation("https://probe.example.com", "https://probe.example.com/#/server/0"),
+        )
+        assertEquals(
+            NavigationDecision.ALLOW_IN_WEBVIEW,
+            WebNavigationPolicy.decideNavigation(
+                "https://probe.example.com",
+                "https://panel.example.com/#mmwx_token=abc",
+            ),
+        )
+        assertEquals(
+            NavigationDecision.ALLOW_IN_WEBVIEW,
+            WebNavigationPolicy.decideNavigation(
+                "https://probe.example.com",
+                "https://panel.example.com/login",
+                isRedirect = true,
+            ),
+        )
+        assertEquals(
+            NavigationDecision.OPEN_EXTERNAL_BROWSER,
+            WebNavigationPolicy.decideNavigation("https://probe.example.com", "https://github.com/zshpaul/mmwx-probe"),
+        )
+        assertEquals(
+            NavigationDecision.BLOCK,
+            WebNavigationPolicy.decideNavigation("https://probe.example.com", "javascript:alert(1)"),
+        )
+        assertEquals(
+            NavigationDecision.BLOCK,
+            WebNavigationPolicy.decideNavigation("https://probe.example.com", "file:///android_asset/index.html"),
+        )
     }
 }

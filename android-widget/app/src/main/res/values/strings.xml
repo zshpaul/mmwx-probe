@@ -26,6 +26,15 @@
     <string name="interval_60m">每 60 分钟</string>
     <string name="btn_test_connection">测试连接</string>
     <string name="btn_save_widget">保存并应用</string>
-    <string name="btn_open_pwa">打开 PWA 面板</string>
+    <string name="btn_open_pwa">打开网页面板</string>
     <string name="btn_pin_widget">添加到主屏幕</string>
+
+    <string name="web_title_default">MMWX Probe</string>
+    <string name="cd_web_reload">刷新页面</string>
+    <string name="cd_web_external">在系统浏览器中打开</string>
+    <string name="cd_web_settings">配置服务地址</string>
+    <string name="web_setup_title">连接 MMWX Probe 面板</string>
+    <string name="web_setup_subtitle">首次使用请填写您的探针服务地址（如 https://probe.example.com）。网页入口不使用也不会读取 Widget Token。</string>
+    <string name="btn_save_and_open">保存并打开</string>
+    <string name="btn_back_to_web">返回网页</string>
 </resources>

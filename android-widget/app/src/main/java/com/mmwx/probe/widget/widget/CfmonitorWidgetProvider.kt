@@ -10,8 +10,7 @@ import android.widget.RemoteViews
 import com.mmwx.probe.widget.R
 import com.mmwx.probe.widget.data.WidgetConfigStore
 import com.mmwx.probe.widget.data.WidgetFormatter
-import com.mmwx.probe.widget.data.WidgetModelsParser
-import com.mmwx.probe.widget.ui.OpenPwaActivity
+import com.mmwx.probe.widget.ui.MainWebActivity
 import com.mmwx.probe.widget.ui.WidgetConfigureActivity
 import com.mmwx.probe.widget.worker.WidgetRefreshWorker
 
@@ -127,8 +126,8 @@ class CfmonitorWidgetProvider : AppWidgetProvider() {
             views.setRemoteAdapter(R.id.widget_node_list, serviceIntent)
             views.setEmptyView(R.id.widget_node_list, R.id.widget_empty_view)
 
-            // Row click template -> internal explicit OpenPwaActivity (Android 14+ safe)
-            val rowTemplateIntent = Intent(context, OpenPwaActivity::class.java)
+            // Row click template -> unified in-app MainWebActivity (never passes WIDGET_TOKEN)
+            val rowTemplateIntent = Intent(context, MainWebActivity::class.java)
             val rowTemplatePendingIntent = PendingIntent.getActivity(
                 context,
                 appWidgetId * 10 + 1,
@@ -137,13 +136,10 @@ class CfmonitorWidgetProvider : AppWidgetProvider() {
             )
             views.setPendingIntentTemplate(R.id.widget_node_list, rowTemplatePendingIntent)
 
-            // Header click -> open PWA root or configure activity if unconfigured
+            // Header click -> open unified MainWebActivity or configure activity if unconfigured
             val headerIntent = if (config != null) {
-                Intent(context, OpenPwaActivity::class.java).apply {
-                    putExtra(
-                        OpenPwaActivity.EXTRA_TARGET_URL,
-                        WidgetModelsParser.buildPwaUrl(config.baseUrl),
-                    )
+                Intent(context, MainWebActivity::class.java).apply {
+                    putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
                 }
             } else {
                 configureIntent(context, appWidgetId)

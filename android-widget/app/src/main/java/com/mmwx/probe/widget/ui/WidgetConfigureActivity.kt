@@ -3,7 +3,6 @@ package com.mmwx.probe.widget.ui
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Intent
-import android.net.Uri
 import android.os.Bundle
 import android.view.View
 import android.widget.RadioGroup
@@ -13,6 +12,7 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.textfield.TextInputEditText
 import com.mmwx.probe.widget.R
 import com.mmwx.probe.widget.data.FetchResult
+import com.mmwx.probe.widget.data.WebNavigationPolicy
 import com.mmwx.probe.widget.data.WidgetApiClient
 import com.mmwx.probe.widget.data.WidgetConfig
 import com.mmwx.probe.widget.data.WidgetConfigStore
@@ -101,8 +101,8 @@ class WidgetConfigureActivity : AppCompatActivity() {
     private fun readConfigFromForm(): WidgetConfig? {
         val url = WidgetModelsParser.normalizeBaseUrl(inputUrl.text?.toString().orEmpty())
         val token = inputToken.text?.toString()?.trim().orEmpty()
-        if (url.isBlank()) {
-            showStatus("请填写服务地址")
+        if (url.isBlank() || !WebNavigationPolicy.isAllowedAppUrl(url)) {
+            showStatus("请填写有效的 HTTPS 服务地址（如 https://probe.example.com）")
             return null
         }
         if (token.isBlank()) {
@@ -165,12 +165,18 @@ class WidgetConfigureActivity : AppCompatActivity() {
     }
 
     private fun openPwa() {
-        val url = WidgetModelsParser.buildPwaUrl(inputUrl.text?.toString().orEmpty())
-        if (url.isBlank()) {
-            showStatus("请先填写服务地址")
+        val url = WidgetModelsParser.normalizeBaseUrl(inputUrl.text?.toString().orEmpty())
+        if (!WebNavigationPolicy.isAllowedAppUrl(url)) {
+            showStatus("请先填写有效的 HTTPS 服务地址")
             return
         }
-        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        store.saveAppBaseUrl(url)
+        val launchIntent = Intent(this, MainWebActivity::class.java).apply {
+            if (appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
+                putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+            }
+        }
+        startActivity(launchIntent)
     }
 
     private fun setBusy(busy: Boolean, message: String? = null) {

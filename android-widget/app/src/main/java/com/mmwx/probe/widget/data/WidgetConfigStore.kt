@@ -24,6 +24,28 @@ class WidgetConfigStore(context: Context) {
             .apply()
     }
 
+    fun saveAppBaseUrl(baseUrl: String) {
+        val normalized = WidgetModelsParser.normalizeBaseUrl(baseUrl)
+        prefs.edit()
+            .putString(KEY_APP_BASE_URL, normalized)
+            .putString(KEY_LAST_BASE_URL, normalized)
+            .apply()
+    }
+
+    fun getAppBaseUrl(): String {
+        val explicit = prefs.getString(KEY_APP_BASE_URL, null)?.trim().orEmpty()
+        if (explicit.isNotEmpty()) return explicit
+        return prefs.getString(KEY_LAST_BASE_URL, null)?.trim().orEmpty()
+    }
+
+    fun getEffectiveBaseUrl(appWidgetId: Int): String {
+        if (appWidgetId > 0) {
+            val widgetUrl = prefs.getString(key(appWidgetId, KEY_BASE_URL), null)?.trim().orEmpty()
+            if (widgetUrl.isNotEmpty()) return widgetUrl
+        }
+        return getAppBaseUrl()
+    }
+
     fun getConfig(appWidgetId: Int): WidgetConfig? {
         val baseUrl = prefs.getString(key(appWidgetId, KEY_BASE_URL), null) ?: return null
         val token = prefs.getString(key(appWidgetId, KEY_TOKEN), null) ?: return null
@@ -81,6 +103,7 @@ class WidgetConfigStore(context: Context) {
         private const val KEY_INTERVAL = "refresh_minutes"
         private const val KEY_SNAPSHOT_JSON = "snapshot_json"
         private const val KEY_LAST_ERROR = "last_error"
+        private const val KEY_APP_BASE_URL = "app_base_url"
         private const val KEY_LAST_BASE_URL = "last_base_url"
         private const val KEY_LAST_INTERVAL = "last_refresh_minutes"
     }
