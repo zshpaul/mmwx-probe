@@ -20,7 +20,7 @@
     <string name="config_url_label">服务地址（如 https://probe.example.com）</string>
     <string name="config_token_label">Widget Token（Authorization Bearer）</string>
     <string name="config_interval_label">自动刷新周期</string>
-    <string name="config_interval_note">受 Android 系统 WorkManager 限制，后台周期最短为 15 分钟；小组件顶部时间显示数据新鲜度，可点击右上角按钮立即刷新。</string>
+    <string name="config_interval_note">受 Android 系统 WorkManager 限制，后台周期最短为 15 分钟；小组件顶部显示上次获取数据的绝对时间，可点击右上角按钮立即刷新。</string>
     <string name="interval_15m">每 15 分钟</string>
     <string name="interval_30m">每 30 分钟</string>
     <string name="interval_60m">每 60 分钟</string>

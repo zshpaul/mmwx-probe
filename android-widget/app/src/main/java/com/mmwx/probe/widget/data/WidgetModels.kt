@@ -119,14 +119,9 @@ object WidgetModelsParser {
         return "$normalized/api/widget/v1/summary"
     }
 
-    fun buildPwaUrl(baseUrl: String, nodeId: String? = null): String {
+    fun buildPwaUrl(baseUrl: String): String {
         val normalized = normalizeBaseUrl(baseUrl)
-        if (normalized.isEmpty()) return ""
-        return if (nodeId.isNullOrBlank()) {
-            "$normalized/"
-        } else {
-            "$normalized/#server/$nodeId"
-        }
+        return if (normalized.isEmpty()) "" else "$normalized/"
     }
 
     private fun JSONObject.optNullableString(key: String): String? {

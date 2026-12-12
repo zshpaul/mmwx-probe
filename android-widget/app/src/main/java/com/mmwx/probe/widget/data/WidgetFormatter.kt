@@ -38,12 +38,18 @@ object WidgetFormatter {
 
     fun formatLatency(ms: Int?): String {
         if (ms == null || ms < 0) return "—"
-        return "${ms}ms"
+        return ms.toString()
     }
 
     fun formatLoss(lossPct: Double?): String {
         if (lossPct == null || !lossPct.isFinite() || lossPct < 0) return "—"
-        return String.format(Locale.US, "%.1f%%", lossPct.coerceIn(0.0, 100.0))
+        val clamped = lossPct.coerceIn(0.0, 100.0)
+        val rounded1 = (clamped * 10.0).roundToInt() / 10.0
+        return if (rounded1 % 1.0 == 0.0) {
+            "${rounded1.toInt()}%"
+        } else {
+            String.format(Locale.US, "%.1f%%", rounded1)
+        }
     }
 
     fun formatUpdatedClock(

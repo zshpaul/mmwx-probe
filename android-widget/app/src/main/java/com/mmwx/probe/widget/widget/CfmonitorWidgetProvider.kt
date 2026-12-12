@@ -82,10 +82,9 @@ class CfmonitorWidgetProvider : AppWidgetProvider() {
             val views = RemoteViews(context.packageName, R.layout.widget_cfmonitor)
 
             if (snapshot != null) {
-                views.setTextViewText(R.id.widget_title, snapshot.title)
                 views.setTextViewText(
                     R.id.widget_online_count,
-                    "${snapshot.summary.onlineCount}/${snapshot.summary.totalCount}",
+                    "在线 ${snapshot.summary.onlineCount}/${snapshot.summary.totalCount}",
                 )
                 views.setTextViewText(
                     R.id.widget_download_speed,
@@ -95,21 +94,20 @@ class CfmonitorWidgetProvider : AppWidgetProvider() {
                     R.id.widget_upload_speed,
                     "↑ ${WidgetFormatter.formatSpeed(snapshot.summary.uploadBps)}",
                 )
-                val freshness = WidgetFormatter.formatFreshness(snapshot.updatedMs)
+                val clock = WidgetFormatter.formatUpdatedClock(snapshot.updatedMs)
                 val statusLabel = when {
-                    refreshing -> "$freshness · 刷新中"
-                    lastError != null -> "$freshness · 异常"
-                    else -> freshness
+                    refreshing -> "$clock · 刷新中"
+                    lastError != null -> "$clock · 异常"
+                    else -> clock
                 }
                 views.setTextViewText(R.id.widget_updated_at, statusLabel)
             } else {
-                views.setTextViewText(R.id.widget_title, context.getString(R.string.header_title_default))
-                views.setTextViewText(R.id.widget_online_count, "0/0")
+                views.setTextViewText(R.id.widget_online_count, "在线 0/0")
                 views.setTextViewText(R.id.widget_download_speed, "↓ —")
                 views.setTextViewText(R.id.widget_upload_speed, "↑ —")
                 views.setTextViewText(
                     R.id.widget_updated_at,
-                    if (refreshing) "刷新中…" else "--:--",
+                    if (refreshing) "刷新中" else "--:--",
                 )
             }
 

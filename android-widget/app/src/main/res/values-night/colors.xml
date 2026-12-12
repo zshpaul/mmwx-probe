@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="widget_surface">#EB0F172A</color>
+    <color name="widget_surface_border">#33FFFFFF</color>
+    <color name="widget_divider">#1FFFFFFF</color>
+    <color name="widget_track_bg">#33FFFFFF</color>
+
+    <color name="text_primary">#F8FAFC</color>
+    <color name="text_secondary">#CBD5E1</color>
+    <color name="text_muted">#94A3B8</color>
+
+    <color name="status_online">#22C55E</color>
+    <color name="status_offline">#EF4444</color>
+    <color name="speed_down">#34D399</color>
+    <color name="speed_up">#60A5FA</color>
+    <color name="bar_cpu">#60A5FA</color>
+    <color name="bar_mem">#A78BFA</color>
+    <color name="latency_good">#34D399</color>
+    <color name="latency_warn">#FBBF24</color>
+    <color name="latency_bad">#F87171</color>
+    <color name="loss_good">#34D399</color>
+</resources>

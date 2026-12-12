@@ -86,19 +86,15 @@ class WidgetModelsAndFormatterTest {
     }
 
     @Test
-    fun urlNormalizationAndPwaDeepLinkWork() {
+    fun urlNormalizationAndPwaUrlWork() {
         assertEquals("https://probe.example.com", WidgetModelsParser.normalizeBaseUrl("probe.example.com/"))
         assertEquals(
             "https://probe.example.com/api/widget/v1/summary",
             WidgetModelsParser.buildSummaryEndpoint("https://probe.example.com/"),
         )
         assertEquals(
-            "https://probe.example.com/#server/cfsm-2",
-            WidgetModelsParser.buildPwaUrl("probe.example.com", "cfsm-2"),
-        )
-        assertEquals(
             "https://probe.example.com/",
-            WidgetModelsParser.buildPwaUrl("https://probe.example.com/"),
+            WidgetModelsParser.buildPwaUrl("probe.example.com"),
         )
     }
 
@@ -109,12 +105,9 @@ class WidgetModelsAndFormatterTest {
         assertEquals("2.0 MB/s", WidgetFormatter.formatSpeed(2 * 1024 * 1024L))
         assertEquals("27%", WidgetFormatter.formatPercent(27.4))
         assertEquals(100, WidgetFormatter.progressInt(140.0))
-        assertEquals("49ms", WidgetFormatter.formatLatency(49))
+        assertEquals("49", WidgetFormatter.formatLatency(49))
+        assertEquals("0%", WidgetFormatter.formatLoss(0.0))
         assertEquals("0.8%", WidgetFormatter.formatLoss(0.8))
         assertEquals("07:05", WidgetFormatter.formatUpdatedClock(1797059100000L, ZoneOffset.UTC))
-        assertEquals("刚刚", WidgetFormatter.formatFreshness(1797059100000L, 1797059102000L, ZoneOffset.UTC))
-        assertEquals("12秒前", WidgetFormatter.formatFreshness(1797059100000L, 1797059112000L, ZoneOffset.UTC))
-        assertEquals("5分钟前", WidgetFormatter.formatFreshness(1797059100000L, 1797059400000L, ZoneOffset.UTC))
-        assertEquals("07:05", WidgetFormatter.formatFreshness(1797059100000L, 1797063000000L, ZoneOffset.UTC))
     }
 }

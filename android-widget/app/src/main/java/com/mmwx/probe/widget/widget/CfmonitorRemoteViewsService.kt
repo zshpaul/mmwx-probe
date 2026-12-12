@@ -73,8 +73,8 @@ private class CfmonitorRemoteViewsFactory(
         views.setTextViewText(R.id.row_latency, WidgetFormatter.formatLatency(node.latencyMs))
         val latencyColorRes = when {
             !node.online || node.latencyMs == null -> R.color.text_muted
-            node.latencyMs <= 80 -> R.color.latency_good
-            node.latencyMs <= 180 -> R.color.latency_warn
+            node.latencyMs <= 120 -> R.color.latency_good
+            node.latencyMs <= 200 -> R.color.latency_warn
             else -> R.color.latency_bad
         }
         views.setTextColor(R.id.row_latency, ContextCompat.getColor(context, latencyColorRes))
@@ -82,7 +82,7 @@ private class CfmonitorRemoteViewsFactory(
         views.setTextViewText(R.id.row_loss, WidgetFormatter.formatLoss(node.lossPct))
         val lossColorRes = when {
             !node.online || node.lossPct == null -> R.color.text_muted
-            node.lossPct <= 0.5 -> R.color.text_muted
+            node.lossPct <= 0.5 -> R.color.loss_good
             node.lossPct <= 3.0 -> R.color.latency_warn
             else -> R.color.latency_bad
         }
@@ -92,7 +92,7 @@ private class CfmonitorRemoteViewsFactory(
             val fillInIntent = Intent().apply {
                 putExtra(
                     OpenPwaActivity.EXTRA_TARGET_URL,
-                    WidgetModelsParser.buildPwaUrl(baseUrl, node.id),
+                    WidgetModelsParser.buildPwaUrl(baseUrl),
                 )
             }
             views.setOnClickFillInIntent(R.id.row_root, fillInIntent)
