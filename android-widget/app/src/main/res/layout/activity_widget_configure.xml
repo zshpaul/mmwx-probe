@@ -15,7 +15,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="@string/config_title"
-            android:textColor="@color/text_primary"
+            android:textColor="@android:color/white"
             android:textSize="22sp"
             android:textStyle="bold" />
 
@@ -24,7 +24,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
             android:text="@string/config_subtitle"
-            android:textColor="@color/text_muted"
+            android:textColor="#94A3B8"
             android:textSize="13sp" />
 
         <com.google.android.material.textfield.TextInputLayout
@@ -60,7 +60,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="18dp"
             android:text="@string/config_interval_label"
-            android:textColor="@color/text_secondary"
+            android:textColor="#CBD5E1"
             android:textSize="13sp"
             android:textStyle="bold" />
 
@@ -78,7 +78,7 @@
                 android:layout_weight="1"
                 android:checked="true"
                 android:text="@string/interval_15m"
-                android:textColor="@color/text_primary" />
+                android:textColor="@android:color/white" />
 
             <RadioButton
                 android:id="@+id/radio_30m"
@@ -86,7 +86,7 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:text="@string/interval_30m"
-                android:textColor="@color/text_primary" />
+                android:textColor="@android:color/white" />
 
             <RadioButton
                 android:id="@+id/radio_60m"
@@ -94,7 +94,7 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:text="@string/interval_60m"
-                android:textColor="@color/text_primary" />
+                android:textColor="@android:color/white" />
         </RadioGroup>
 
         <TextView
@@ -102,7 +102,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
             android:text="@string/config_interval_note"
-            android:textColor="@color/text_muted"
+            android:textColor="#94A3B8"
             android:textSize="12sp" />
 
         <TextView
@@ -110,7 +110,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
-            android:textColor="@color/text_secondary"
+            android:textColor="#CBD5E1"
             android:textSize="13sp"
             android:visibility="gone" />
 

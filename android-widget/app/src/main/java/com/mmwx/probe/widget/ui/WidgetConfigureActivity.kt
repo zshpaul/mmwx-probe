@@ -76,15 +76,19 @@ class WidgetConfigureActivity : AppCompatActivity() {
             else -> intervalGroup.check(R.id.radio_15m)
         }
 
-        val manager = AppWidgetManager.getInstance(this)
-        if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID && manager.isRequestPinAppWidgetSupported) {
-            btnPinWidget.visibility = View.VISIBLE
-            btnPinWidget.setOnClickListener {
-                manager.requestPinAppWidget(
-                    ComponentName(this, CfmonitorWidgetProvider::class.java),
-                    null,
-                    null,
-                )
+        runCatching {
+            val manager = AppWidgetManager.getInstance(this)
+            if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID && manager.isRequestPinAppWidgetSupported) {
+                btnPinWidget.visibility = View.VISIBLE
+                btnPinWidget.setOnClickListener {
+                    runCatching {
+                        manager.requestPinAppWidget(
+                            ComponentName(this, CfmonitorWidgetProvider::class.java),
+                            null,
+                            null,
+                        )
+                    }
+                }
             }
         }
 

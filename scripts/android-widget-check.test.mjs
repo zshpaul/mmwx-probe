@@ -107,12 +107,21 @@ for (const layoutName of ["widget_cfmonitor.xml", "widget_cfmonitor_row.xml"]) {
   }
 }
 
-// 5. Verify Kotlin R.<type>.<name> references resolve
+// 5. Verify Kotlin R.<type>.<name> references resolve AND per-Activity findViewById() IDs exist in their bound layout XML
 for (const file of ktFiles) {
   const content = readFileSync(file, "utf8");
   for (const m of content.matchAll(/\bR\.(id|color|string|style|drawable|layout|mipmap|xml)\.([A-Za-z0-9_]+)/g)) {
     const [, type, name] = m;
     assert.ok(defined[type].has(name), `Unresolved R.${type}.${name} in ${file}`);
+  }
+  const layoutMatch = content.match(/setContentView\s*\(\s*R\.layout\.([A-Za-z0-9_]+)\s*\)/);
+  if (layoutMatch) {
+    const layoutPath = join(resRoot, "layout", `${layoutMatch[1]}.xml`);
+    const layoutXml = readFileSync(layoutPath, "utf8");
+    const layoutIds = new Set([...layoutXml.matchAll(/@\+id\/([A-Za-z0-9_]+)/g)].map((m) => m[1]));
+    for (const m of content.matchAll(/findViewById(?:<[^>]+>)?\s*\(\s*R\.id\.([A-Za-z0-9_]+)\s*\)/g)) {
+      assert.ok(layoutIds.has(m[1]), `Activity ${basename(file)} calls findViewById(R.id.${m[1]}) missing from ${layoutMatch[1]}.xml`);
+    }
   }
 }
 
@@ -128,14 +137,17 @@ assert.match(manifest, /android:name="\.ui\.MainWebActivity"[\s\S]*?android\.int
 assert.match(manifest, /android:name="\.ui\.WidgetConfigureActivity"[\s\S]*?android\.appwidget\.action\.APPWIDGET_CONFIGURE/);
 assert.match(manifest, /android:name="\.widget\.CfmonitorWidgetProvider"[\s\S]*?android:exported="true"/);
 
-// 7. Verify MainWebActivity never accesses WIDGET_TOKEN or ignores SSL errors
+// 7. Verify MainWebActivity never accesses WIDGET_TOKEN, ignores SSL errors, or inflates WebView eagerly
 const mainWeb = readFileSync(join(javaRoot, "com/mmwx/probe/widget/ui/MainWebActivity.kt"), "utf8");
+const mainWebLayout = readFileSync(join(resRoot, "layout/activity_main_web.xml"), "utf8");
+assert.equal(/<WebView\b/.test(mainWebLayout), false, "activity_main_web.xml must use lazy web_container instead of eager <WebView>");
 assert.equal(/\b(getConfig|KEY_TOKEN|WIDGET_TOKEN)\b/.test(mainWeb), false, "MainWebActivity must never read widget token");
 assert.equal(/handler\??\.proceed\s*\(/.test(mainWeb), false, "MainWebActivity must never ignore SSL errors");
 assert.match(mainWeb, /handler\??\.cancel\s*\(/);
 assert.match(mainWeb, /domStorageEnabled\s*=\s*true/);
 assert.match(mainWeb, /javaScriptEnabled\s*=\s*true/);
 assert.match(mainWeb, /WEB_AUTHENTICATION_SUPPORT_FOR_BROWSER/);
+assert.match(mainWeb, /catch\s*\([^)]*Throwable\)/);
 
 // 8. Verify WidgetApiClient does not spoof Origin / Referer / Sec-Fetch-Site headers
 const apiClient = readFileSync(join(javaRoot, "com/mmwx/probe/widget/data/WidgetApiClient.kt"), "utf8");

@@ -10,6 +10,7 @@ import android.net.http.SslError
 import android.os.Bundle
 import android.os.Message
 import android.view.View
+import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
@@ -18,6 +19,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ProgressBar
 import android.widget.TextView
@@ -38,7 +40,7 @@ import com.mmwx.probe.widget.widget.CfmonitorWidgetProvider
 class MainWebActivity : AppCompatActivity() {
 
     private lateinit var store: WidgetConfigStore
-    private lateinit var webView: WebView
+    private lateinit var webContainer: FrameLayout
     private lateinit var progressBar: ProgressBar
     private lateinit var toolbarTitle: TextView
     private lateinit var setupPanel: View
@@ -48,15 +50,15 @@ class MainWebActivity : AppCompatActivity() {
     private lateinit var btnSaveAndOpen: MaterialButton
     private lateinit var btnPinWidget: MaterialButton
 
+    private var webView: WebView? = null
     private var activeBaseUrl: String = ""
 
-    @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main_web)
 
         store = WidgetConfigStore(this)
-        webView = findViewById(R.id.web_view)
+        webContainer = findViewById(R.id.web_container)
         progressBar = findViewById(R.id.web_progress)
         toolbarTitle = findViewById(R.id.web_toolbar_title)
         setupPanel = findViewById(R.id.setup_panel)
@@ -64,9 +66,8 @@ class MainWebActivity : AppCompatActivity() {
         errorText = findViewById(R.id.web_error_text)
         btnCancelSetup = findViewById(R.id.btn_cancel_setup)
         btnSaveAndOpen = findViewById(R.id.btn_save_and_open)
-        btnPinWidget = findViewById(R.id.btn_pin_widget)
+        btnPinWidget = findViewById(R.id.btn_pin_widget_from_app)
 
-        configureWebView()
         setupToolbarAndForm()
         registerBackHandler()
 
@@ -80,111 +81,149 @@ class MainWebActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        webView.stopLoading()
-        webView.destroy()
+        webView?.let { wv ->
+            runCatching {
+                wv.stopLoading()
+                webContainer.removeView(wv)
+                wv.destroy()
+            }
+        }
+        webView = null
         super.onDestroy()
     }
 
     @SuppressLint("SetJavaScriptEnabled")
-    private fun configureWebView() {
-        val cookies = CookieManager.getInstance()
-        cookies.setAcceptCookie(true)
-        cookies.setAcceptThirdPartyCookies(webView, false)
-
-        with(webView.settings) {
-            javaScriptEnabled = true
-            domStorageEnabled = true
-            databaseEnabled = true
-            javaScriptCanOpenWindowsAutomatically = false
-            setSupportMultipleWindows(true)
-            allowFileAccess = false
-            allowContentAccess = false
-            @Suppress("DEPRECATION")
-            allowFileAccessFromFileURLs = false
-            @Suppress("DEPRECATION")
-            allowUniversalAccessFromFileURLs = false
-            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-            useWideViewPort = true
-            loadWithOverviewMode = true
-        }
-
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_AUTHENTICATION)) {
-            WebSettingsCompat.setWebAuthenticationSupport(
-                webView.settings,
-                WebSettingsCompat.WEB_AUTHENTICATION_SUPPORT_FOR_BROWSER,
+    private fun ensureWebView(): WebView? {
+        webView?.let { return it }
+        return try {
+            val created = WebView(this)
+            created.layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
             )
-        }
 
-        webView.webChromeClient = object : WebChromeClient() {
-            override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                if (newProgress in 1..99) {
-                    progressBar.visibility = View.VISIBLE
-                    progressBar.progress = newProgress
-                } else {
-                    progressBar.visibility = View.GONE
+            runCatching {
+                val cookies = CookieManager.getInstance()
+                cookies.setAcceptCookie(true)
+                cookies.setAcceptThirdPartyCookies(created, false)
+            }
+
+            with(created.settings) {
+                javaScriptEnabled = true
+                domStorageEnabled = true
+                @Suppress("DEPRECATION")
+                databaseEnabled = true
+                javaScriptCanOpenWindowsAutomatically = false
+                setSupportMultipleWindows(true)
+                allowFileAccess = false
+                allowContentAccess = false
+                @Suppress("DEPRECATION")
+                allowFileAccessFromFileURLs = false
+                @Suppress("DEPRECATION")
+                allowUniversalAccessFromFileURLs = false
+                mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                useWideViewPort = true
+                loadWithOverviewMode = true
+            }
+
+            runCatching {
+                if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_AUTHENTICATION)) {
+                    WebSettingsCompat.setWebAuthenticationSupport(
+                        created.settings,
+                        WebSettingsCompat.WEB_AUTHENTICATION_SUPPORT_FOR_BROWSER,
+                    )
                 }
             }
 
-            override fun onReceivedTitle(view: WebView?, title: String?) {
-                if (!title.isNullOrBlank()) {
-                    toolbarTitle.text = title
-                }
-            }
-
-            override fun onCreateWindow(
-                view: WebView?,
-                isDialog: Boolean,
-                isUserGesture: Boolean,
-                resultMsg: Message?,
-            ): Boolean {
-                val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
-                val temp = WebView(this@MainWebActivity)
-                temp.webViewClient = object : WebViewClient() {
-                    override fun shouldOverrideUrlLoading(
-                        v: WebView?,
-                        request: WebResourceRequest?,
-                    ): Boolean {
-                        val url = request?.url?.toString().orEmpty()
-                        handleNavigation(url, request?.isRedirect == true)
-                        temp.destroy()
-                        return true
+            created.webChromeClient = object : WebChromeClient() {
+                override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                    if (newProgress in 1..99) {
+                        progressBar.visibility = View.VISIBLE
+                        progressBar.progress = newProgress
+                    } else {
+                        progressBar.visibility = View.GONE
                     }
                 }
-                transport.webView = temp
-                resultMsg.sendToTarget()
-                return true
-            }
-        }
 
-        webView.webViewClient = object : WebViewClient() {
-            override fun shouldOverrideUrlLoading(
-                view: WebView?,
-                request: WebResourceRequest?,
-            ): Boolean {
-                val targetUrl = request?.url?.toString().orEmpty()
-                return handleNavigation(targetUrl, request?.isRedirect == true)
-            }
+                override fun onReceivedTitle(view: WebView?, title: String?) {
+                    if (!title.isNullOrBlank()) {
+                        toolbarTitle.text = title
+                    }
+                }
 
-            override fun onReceivedSslError(
-                view: WebView?,
-                handler: SslErrorHandler?,
-                error: SslError?,
-            ) {
-                handler?.cancel()
-                showSetupPanel("HTTPS 证书校验失败，已阻止不安全连接")
-            }
-
-            override fun onReceivedError(
-                view: WebView?,
-                request: WebResourceRequest?,
-                error: WebResourceError?,
-            ) {
-                if (request?.isForMainFrame == true) {
-                    val detail = error?.description?.toString()?.takeIf { it.isNotBlank() } ?: "网络不可用"
-                    showSetupPanel("页面加载失败：$detail")
+                override fun onCreateWindow(
+                    view: WebView?,
+                    isDialog: Boolean,
+                    isUserGesture: Boolean,
+                    resultMsg: Message?,
+                ): Boolean {
+                    val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
+                    return try {
+                        val temp = WebView(this@MainWebActivity)
+                        temp.webViewClient = object : WebViewClient() {
+                            override fun shouldOverrideUrlLoading(
+                                v: WebView?,
+                                request: WebResourceRequest?,
+                            ): Boolean {
+                                val url = request?.url?.toString().orEmpty()
+                                handleNavigation(url, request?.isRedirect == true)
+                                runCatching { temp.destroy() }
+                                return true
+                            }
+                        }
+                        transport.webView = temp
+                        resultMsg.sendToTarget()
+                        true
+                    } catch (_: Throwable) {
+                        false
+                    }
                 }
             }
+
+            created.webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                ): Boolean {
+                    val targetUrl = request?.url?.toString().orEmpty()
+                    return handleNavigation(targetUrl, request?.isRedirect == true)
+                }
+
+                override fun onReceivedSslError(
+                    view: WebView?,
+                    handler: SslErrorHandler?,
+                    error: SslError?,
+                ) {
+                    handler?.cancel()
+                    showSetupPanel("HTTPS 证书校验失败，已阻止不安全连接")
+                }
+
+                override fun onReceivedError(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                    error: WebResourceError?,
+                ) {
+                    if (request?.isForMainFrame == true) {
+                        val detail = error?.description?.toString()?.takeIf { it.isNotBlank() } ?: "网络不可用"
+                        showSetupPanel("页面加载失败：$detail")
+                    }
+                }
+            }
+
+            webContainer.removeAllViews()
+            webContainer.addView(created)
+            webView = created
+            created
+        } catch (err: Throwable) {
+            showSetupPanel("系统 WebView 初始化失败（${err.javaClass.simpleName}），请使用右上角在外部浏览器中打开")
+            null
         }
+    }
+
+    private fun loadUrlSafely(url: String) {
+        val wv = ensureWebView() ?: return
+        hideSetupPanel()
+        wv.loadUrl(url)
     }
 
     private fun handleNavigation(targetUrl: String, isRedirect: Boolean): Boolean {
@@ -201,17 +240,24 @@ class MainWebActivity : AppCompatActivity() {
     private fun setupToolbarAndForm() {
         findViewById<ImageButton>(R.id.web_btn_reload).setOnClickListener {
             if (activeBaseUrl.isNotBlank()) {
-                hideSetupPanel()
-                webView.reload()
+                val wv = ensureWebView()
+                if (wv != null) {
+                    hideSetupPanel()
+                    if (wv.url.isNullOrBlank()) {
+                        wv.loadUrl(WidgetModelsParser.buildPwaUrl(activeBaseUrl))
+                    } else {
+                        wv.reload()
+                    }
+                }
             } else {
                 showSetupPanel(null)
             }
         }
 
         findViewById<ImageButton>(R.id.web_btn_external).setOnClickListener {
-            val current = webView.url?.takeIf { WebNavigationPolicy.isAllowedAppUrl(it) }
+            val current = webView?.url?.takeIf { WebNavigationPolicy.isAllowedAppUrl(it) }
                 ?: WidgetModelsParser.buildPwaUrl(activeBaseUrl)
-            if (current.isNotBlank()) {
+            if (current.isNotBlank() && WebNavigationPolicy.isAllowedAppUrl(current)) {
                 openExternalUrl(current)
             } else {
                 showSetupPanel("请先设置服务地址")
@@ -229,15 +275,19 @@ class MainWebActivity : AppCompatActivity() {
         btnCancelSetup.setOnClickListener { hideSetupPanel() }
         btnSaveAndOpen.setOnClickListener { saveBaseUrlAndLoad() }
 
-        val manager = AppWidgetManager.getInstance(this)
-        if (manager.isRequestPinAppWidgetSupported) {
-            btnPinWidget.visibility = View.VISIBLE
-            btnPinWidget.setOnClickListener {
-                manager.requestPinAppWidget(
-                    ComponentName(this, CfmonitorWidgetProvider::class.java),
-                    null,
-                    null,
-                )
+        runCatching {
+            val manager = AppWidgetManager.getInstance(this)
+            if (manager.isRequestPinAppWidgetSupported) {
+                btnPinWidget.visibility = View.VISIBLE
+                btnPinWidget.setOnClickListener {
+                    runCatching {
+                        manager.requestPinAppWidget(
+                            ComponentName(this, CfmonitorWidgetProvider::class.java),
+                            null,
+                            null,
+                        )
+                    }
+                }
             }
         }
     }
@@ -251,8 +301,9 @@ class MainWebActivity : AppCompatActivity() {
                         hideSetupPanel()
                         return
                     }
-                    if (webView.canGoBack()) {
-                        webView.goBack()
+                    val wv = webView
+                    if (wv != null && wv.canGoBack()) {
+                        wv.goBack()
                         return
                     }
                     isEnabled = false
@@ -275,11 +326,10 @@ class MainWebActivity : AppCompatActivity() {
         }
 
         val targetUrl = WidgetModelsParser.buildPwaUrl(candidate)
-        if (activeBaseUrl != candidate || webView.url.isNullOrBlank()) {
+        if (activeBaseUrl != candidate || webView?.url.isNullOrBlank()) {
             activeBaseUrl = candidate
             inputBaseUrl.setText(candidate)
-            hideSetupPanel()
-            webView.loadUrl(targetUrl)
+            loadUrlSafely(targetUrl)
         } else {
             hideSetupPanel()
         }
@@ -293,8 +343,7 @@ class MainWebActivity : AppCompatActivity() {
         }
         store.saveAppBaseUrl(normalized)
         activeBaseUrl = normalized
-        hideSetupPanel()
-        webView.loadUrl(WidgetModelsParser.buildPwaUrl(normalized))
+        loadUrlSafely(WidgetModelsParser.buildPwaUrl(normalized))
     }
 
     private fun showSetupPanel(errorMessage: String?) {
