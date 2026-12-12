@@ -7,33 +7,59 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 object WidgetFormatter {
-    private val units = arrayOf("B/s", "KB/s", "MB/s", "GB/s", "TB/s")
+    private val speedUnits = arrayOf("B/s", "KB/s", "MB/s", "GB/s", "TB/s")
+    private val byteUnits = arrayOf("B", "K", "M", "G", "T", "P")
     private val timeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
     fun formatSpeed(bps: Long?): String {
         if (bps == null || bps < 0) return "—"
         var amount = bps.toDouble()
         var unitIndex = 0
-        while (amount >= 1024.0 && unitIndex < units.lastIndex) {
+        while (amount >= 1024.0 && unitIndex < speedUnits.lastIndex) {
             amount /= 1024.0
             unitIndex++
         }
         return if (unitIndex >= 2) {
-            String.format(Locale.US, "%.1f %s", amount, units[unitIndex])
+            String.format(Locale.US, "%.1f %s", amount, speedUnits[unitIndex])
         } else {
-            String.format(Locale.US, "%.0f %s", amount, units[unitIndex])
+            String.format(Locale.US, "%.0f %s", amount, speedUnits[unitIndex])
         }
     }
 
-    fun formatPercent(pct: Double?): String {
-        if (pct == null || !pct.isFinite()) return "—"
-        val clamped = pct.coerceIn(0.0, 100.0)
-        return "${clamped.roundToInt()}%"
+    fun formatCompactBytes(bytes: Long?, unitBase: Int = 1024): String {
+        if (bytes == null || bytes < 0) return "—"
+        val base = if (unitBase == 1000) 1000.0 else 1024.0
+        var amount = bytes.toDouble()
+        var unitIndex = 0
+        while (amount >= base && unitIndex < byteUnits.lastIndex) {
+            amount /= base
+            unitIndex++
+        }
+        return when {
+            unitIndex <= 1 -> String.format(Locale.US, "%.0f%s", amount, byteUnits[unitIndex])
+            amount >= 100.0 -> String.format(Locale.US, "%.0f%s", amount, byteUnits[unitIndex])
+            else -> {
+                val formatted = String.format(Locale.US, "%.1f", amount).removeSuffix(".0")
+                "$formatted${byteUnits[unitIndex]}"
+            }
+        }
     }
 
-    fun progressInt(pct: Double?): Int {
-        if (pct == null || !pct.isFinite()) return 0
-        return pct.coerceIn(0.0, 100.0).roundToInt()
+    fun formatTraffic(
+        usedBytes: Long?,
+        totalBytes: Long?,
+        unitBase: Int = 1024,
+    ): String {
+        if (usedBytes == null && totalBytes == null) return "—"
+        if (usedBytes == null && totalBytes != null && totalBytes > 0) {
+            return "—/${formatCompactBytes(totalBytes, unitBase)}"
+        }
+        val usedText = formatCompactBytes(usedBytes, unitBase)
+        return if (totalBytes != null && totalBytes > 0) {
+            "$usedText/${formatCompactBytes(totalBytes, unitBase)}"
+        } else {
+            usedText
+        }
     }
 
     fun formatLatency(ms: Int?): String {
@@ -58,22 +84,6 @@ object WidgetFormatter {
     ): String {
         if (updatedMs == null || updatedMs <= 0) return "--:--"
         return Instant.ofEpochMilli(updatedMs).atZone(zoneId).format(timeFormatter)
-    }
-
-    fun formatFreshness(
-        updatedMs: Long?,
-        nowMs: Long = System.currentTimeMillis(),
-        zoneId: ZoneId = ZoneId.systemDefault(),
-    ): String {
-        if (updatedMs == null || updatedMs <= 0) return "--:--"
-        val ageMs = (nowMs - updatedMs).coerceAtLeast(0L)
-        val ageSec = ageMs / 1000L
-        return when {
-            ageSec < 5L -> "刚刚"
-            ageSec < 60L -> "${ageSec}秒前"
-            ageSec < 3600L -> "${ageSec / 60L}分钟前"
-            else -> formatUpdatedClock(updatedMs, zoneId)
-        }
     }
 
     fun flagOrFallback(node: WidgetNode): String {

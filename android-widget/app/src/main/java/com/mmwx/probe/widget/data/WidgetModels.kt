@@ -12,17 +12,15 @@ data class WidgetSummaryStats(
 
 data class WidgetNode(
     val id: String,
+    val kind: String,
     val name: String,
     val online: Boolean,
     val countryCode: String?,
     val flagEmoji: String?,
-    val regionLabel: String?,
-    val os: String?,
-    val cpuPct: Double?,
-    val memPct: Double?,
-    val diskPct: Double?,
-    val downloadBps: Long?,
-    val uploadBps: Long?,
+    val trafficUsedBytes: Long?,
+    val trafficTotalBytes: Long?,
+    val trafficUnitBase: Int,
+    val trafficPct: Double?,
     val latencyMs: Int?,
     val lossPct: Double?,
 )
@@ -70,20 +68,19 @@ object WidgetModelsParser {
         val nodes = buildList(nodesArray.length()) {
             for (index in 0 until nodesArray.length()) {
                 val item = nodesArray.getJSONObject(index)
+                val unitBase = if (item.optInt("traffic_unit_base", 1024) == 1000) 1000 else 1024
                 add(
                     WidgetNode(
                         id = item.optString("id", index.toString()),
+                        kind = item.optString("kind", "server"),
                         name = item.optString("name", "节点 ${index + 1}"),
                         online = item.optBoolean("online", false),
                         countryCode = item.optNullableString("country_code"),
                         flagEmoji = item.optNullableString("flag_emoji"),
-                        regionLabel = item.optNullableString("region_label"),
-                        os = item.optNullableString("os"),
-                        cpuPct = item.optNullableDouble("cpu_pct"),
-                        memPct = item.optNullableDouble("mem_pct"),
-                        diskPct = item.optNullableDouble("disk_pct"),
-                        downloadBps = item.optNullableLong("download_bps"),
-                        uploadBps = item.optNullableLong("upload_bps"),
+                        trafficUsedBytes = item.optNullableLong("traffic_used_bytes"),
+                        trafficTotalBytes = item.optNullableLong("traffic_total_bytes"),
+                        trafficUnitBase = unitBase,
+                        trafficPct = item.optNullableDouble("traffic_pct"),
                         latencyMs = item.optNullableInt("latency_ms"),
                         lossPct = item.optNullableDouble("loss_pct"),
                     ),
@@ -94,7 +91,7 @@ object WidgetModelsParser {
         return WidgetSummaryResponse(
             version = version,
             enabled = root.optBoolean("enabled", true),
-            title = root.optString("title", "cfmonitor").ifBlank { "cfmonitor" },
+            title = root.optString("title", "ZSH").ifBlank { "ZSH" },
             updatedAt = root.optString("updated_at", ""),
             updatedMs = root.optLong("updated_ms", System.currentTimeMillis()),
             summary = summary,

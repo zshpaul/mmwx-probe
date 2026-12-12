@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name">MMWX Probe Widget</string>
     <string name="widget_label">MMWX Probe 节点状态列表</string>
-    <string name="widget_description">在主屏幕展示探针节点在线数、上下行速率、CPU/内存占用、延迟与丢包率。</string>
+    <string name="widget_description">在主屏幕展示探针节点在线数、上下行速率、流量情况、延迟与丢包率。</string>
 
     <string name="header_title_default">ZSH</string>
     <string name="col_node">节点</string>

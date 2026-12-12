@@ -154,7 +154,11 @@ const apiClient = readFileSync(join(javaRoot, "com/mmwx/probe/widget/data/Widget
 assert.equal(/\b(Origin|Referer|Sec-Fetch-Site)\b/i.test(apiClient), false, "Native API client must not spoof browser origin headers");
 assert.ok(apiClient.includes("/api/widget/v1/summary") || readFileSync(join(javaRoot, "com/mmwx/probe/widget/data/WidgetModels.kt"), "utf8").includes("/api/widget/v1/summary"));
 
-// 9. Verify local fixture matches expected widget payload schema
+// 9. Verify row layout has no CPU/Memory progress bars and fixture matches lean schema
+const rowLayout = readFileSync(join(resRoot, "layout/widget_cfmonitor_row.xml"), "utf8");
+assert.equal(/ProgressBar/.test(rowLayout), false, "widget_cfmonitor_row.xml must not contain CPU/Memory ProgressBars");
+assert.match(rowLayout, /@\+id\/row_traffic/);
+
 const fixture = JSON.parse(readFileSync(join(androidRoot, "fixtures", "sample-summary.json"), "utf8"));
 assert.equal(fixture.version, 1);
 assert.equal(typeof fixture.enabled, "boolean");
@@ -163,7 +167,9 @@ assert.equal(typeof fixture.updated_ms, "number");
 assert.equal(fixture.summary.online_count, fixture.nodes.filter((n) => n.online).length);
 assert.equal(fixture.summary.total_count, fixture.nodes.length);
 for (const node of fixture.nodes) {
-  for (const key of ["id", "name", "online", "country_code", "flag_emoji", "cpu_pct", "mem_pct", "latency_ms", "loss_pct"]) {
+  for (const key of ["id", "kind", "name", "online", "country_code", "flag_emoji", "traffic_used_bytes", "traffic_total_bytes", "traffic_unit_base", "traffic_pct", "latency_ms", "loss_pct"]) {
     assert.ok(Object.hasOwn(node, key), `Fixture node missing key ${key}`);
   }
+  assert.equal("cpu_pct" in node, false);
+  assert.equal("mem_pct" in node, false);
 }

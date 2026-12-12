@@ -62,11 +62,14 @@ private class CfmonitorRemoteViewsFactory(
             ),
         )
 
-        views.setTextViewText(R.id.row_cpu_text, WidgetFormatter.formatPercent(node.cpuPct))
-        views.setProgressBar(R.id.row_cpu_bar, 100, WidgetFormatter.progressInt(node.cpuPct), false)
-
-        views.setTextViewText(R.id.row_mem_text, WidgetFormatter.formatPercent(node.memPct))
-        views.setProgressBar(R.id.row_mem_bar, 100, WidgetFormatter.progressInt(node.memPct), false)
+        views.setTextViewText(
+            R.id.row_traffic,
+            WidgetFormatter.formatTraffic(
+                node.trafficUsedBytes,
+                node.trafficTotalBytes,
+                node.trafficUnitBase,
+            ),
+        )
 
         views.setTextViewText(R.id.row_latency, WidgetFormatter.formatLatency(node.latencyMs))
         val latencyColorRes = when {

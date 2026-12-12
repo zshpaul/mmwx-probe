@@ -9,11 +9,11 @@
     android:paddingTop="3dp"
     android:paddingBottom="3dp">
 
-    <!-- Status dot + Flag/Icon + Node name -->
+    <!-- Status dot + Flag + Node name -->
     <LinearLayout
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_weight="1.85"
+        android:layout_weight="1.5"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingEnd="4dp">
@@ -46,71 +46,25 @@
             android:textSize="12sp" />
     </LinearLayout>
 
-    <!-- Inline CPU bar + percentage -->
-    <LinearLayout
+    <!-- Traffic usage (used/total) -->
+    <TextView
+        android:id="@+id/row_traffic"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_weight="1.1"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
+        android:layout_weight="1.15"
+        android:ellipsize="end"
+        android:gravity="end"
+        android:maxLines="1"
+        android:text="—"
+        android:textColor="@color/text_secondary"
+        android:textSize="11sp" />
 
-        <ProgressBar
-            android:id="@+id/row_cpu_bar"
-            style="?android:attr/progressBarStyleHorizontal"
-            android:layout_width="0dp"
-            android:layout_height="6dp"
-            android:layout_weight="1"
-            android:max="100"
-            android:progress="0"
-            android:progressDrawable="@drawable/progress_cpu" />
-
-        <TextView
-            android:id="@+id/row_cpu_text"
-            android:layout_width="30dp"
-            android:layout_height="wrap_content"
-            android:gravity="end"
-            android:maxLines="1"
-            android:text="—"
-            android:textColor="@color/text_secondary"
-            android:textSize="11sp" />
-    </LinearLayout>
-
-    <!-- Inline Memory bar + percentage -->
-    <LinearLayout
-        android:layout_width="0dp"
-        android:layout_height="wrap_content"
-        android:layout_marginStart="6dp"
-        android:layout_weight="1.1"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
-
-        <ProgressBar
-            android:id="@+id/row_mem_bar"
-            style="?android:attr/progressBarStyleHorizontal"
-            android:layout_width="0dp"
-            android:layout_height="6dp"
-            android:layout_weight="1"
-            android:max="100"
-            android:progress="0"
-            android:progressDrawable="@drawable/progress_mem" />
-
-        <TextView
-            android:id="@+id/row_mem_text"
-            android:layout_width="30dp"
-            android:layout_height="wrap_content"
-            android:gravity="end"
-            android:maxLines="1"
-            android:text="—"
-            android:textColor="@color/text_secondary"
-            android:textSize="11sp" />
-    </LinearLayout>
-
-    <!-- Latency + Packet Loss inline -->
+    <!-- Latency + Packet Loss -->
     <TextView
         android:id="@+id/row_latency"
-        android:layout_width="32dp"
+        android:layout_width="34dp"
         android:layout_height="wrap_content"
-        android:layout_marginStart="4dp"
+        android:layout_marginStart="6dp"
         android:gravity="end"
         android:maxLines="1"
         android:text="—"
@@ -119,7 +73,7 @@
 
     <TextView
         android:id="@+id/row_loss"
-        android:layout_width="34dp"
+        android:layout_width="36dp"
         android:layout_height="wrap_content"
         android:layout_marginStart="4dp"
         android:gravity="end"

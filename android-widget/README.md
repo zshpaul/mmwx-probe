@@ -15,23 +15,26 @@
 2. **现有公开授权接口范围不同**：`/api/client-latency/v1/samples`、`/api/client-quota/v1/snapshot` 与 `/api/client-rate/v1/snapshot` 仅服务于本地代理测速组，不包含服务器节点列表。
 3. **缺省聚合字段与载荷体积**：`/api/probe` 无顶层 `updated_at` / `updated_ms` 时间戳、无预聚合的节点 `latency_ms` / `loss_pct` / `mem_pct`，且包含大量延迟历史 `buckets`、`forward` 链与 `daily_traffic`，不适合小组件后台省电拉取。
 
-因此新增只读轻量接口 `GET /api/widget/v1/summary`，使用独立 Worker Secret `WIDGET_TOKEN` 的 `Authorization: Bearer <token>` 鉴权，并合并上游 `/api/public/probe-servers` 与本地 D1 `CFSM_NODES`。
+因此新增只读轻量接口 `GET /api/widget/v1/summary`，使用独立 Worker Secret `WIDGET_TOKEN` 的 `Authorization: Bearer <token>` 鉴权，并动态聚合网页端全部三类节点来源（不硬编码节点数）：
+
+1. 上游探针 `/api/public/probe-servers`（请求上游时携带 `Accept: application/json` 与 `User-Agent`，避免被上游 WAF/BIC 拦截）；
+2. 本地 D1 `CFSM_NODES`；
+3. 本地 D1 客户端代理测速/流量/速率组（`client_latency`、`client_quota`、`client_rate`）。
 
 ## 字段映射
 
-| 小组件区域 | UI 展示 | 接口字段 (`GET /api/widget/v1/summary`) | 源探针口径 (`ProbeServer` / `CFSM`) |
+| 小组件区域 | UI 展示 | 接口字段 (`GET /api/widget/v1/summary`) | 源探针口径 (`ProbeServer` / `CFSM` / `Client`) |
 | --- | --- | --- | --- |
-| 顶部在线数 | `在线 5/6` | `summary.online_count` / `summary.total_count` | `online === true` 计数 / 总节点数 |
-| 顶部下行速度 | `↓ 16.0 MB/s` | `summary.download_bps` | 在线节点有效 `download_speed` 合计（B/s） |
-| 顶部上行速度 | `↑ 8.1 MB/s` | `summary.upload_bps` | 在线节点有效 `upload_speed` 合计（B/s） |
-| 顶部更新时间 | `15:02` | `updated_ms` / `updated_at` | Worker 上次响应生成时刻（绝对本地时钟，避免静态相对时间过期失真） |
-| 行状态点 | 绿点 / 红点 | `nodes[].online` | `server.online` |
-| 行旗帜/图标 | `🇭🇰` 或 `🌐` | `nodes[].flag_emoji` / `country_code` | `region_country` → `region` → 名称前缀国旗解析 |
-| 行名称 | `香港 · 01` | `nodes[].name` | `server.name`（已去除重复前缀国旗） |
-| CPU 占用条 | 进度条 + `12%` | `nodes[].cpu_pct` | `server.cpu_pct`（钳位 `0..100`） |
-| 内存占用条 | 进度条 + `24%` | `nodes[].mem_pct` | `mem_used / mem_total * 100` |
-| 延迟 | `49` / `—` | `nodes[].latency_ms` | 在线时各有效测点（排除 100% 丢包）`current_ms` 均值 |
-| 丢包率 | `0.8%` / `—` | `nodes[].loss_pct` | 在线时各有效测点 `loss_pct` 均值 |
+| 顶部在线数 | `在线 8/8` | `summary.online_count` / `summary.total_count` | `online === true` 计数 / 总节点数 |
+| 顶部下行速度 | `↓ 1.2 MB/s` | `summary.download_bps` | 在线服务器有效 `download_speed` 合计（B/s） |
+| 顶部上行速度 | `↑ 642 KB/s` | `summary.upload_bps` | 在线服务器有效 `upload_speed` 合计（B/s） |
+| 顶部更新时间 | `15:02` | `updated_ms` / `updated_at` | Worker 上次响应生成时刻（绝对本地时钟） |
+| 行状态点 | 绿点 / 红点 | `nodes[].online` | 服务器 `online` / 客户端组新鲜速率或测速心跳 |
+| 行旗帜/图标 | `🇺🇸` 或 `🌐` | `nodes[].flag_emoji` / `country_code` | `region_country` → `region` → 名称前缀国旗 / 后缀地区码 |
+| 行名称 | `KUROIT-US` | `nodes[].name` | 节点名称（已去除重复前缀国旗） |
+| 行流量情况 | `131G/2T` / `14.8G/100G` | `nodes[].traffic_used_bytes` / `traffic_total_bytes` / `traffic_unit_base` | `billableTraffic` / `cfsm_traffic` / `client_quota` |
+| 行延迟 | `49` / `—` | `nodes[].latency_ms` | 在线有效测点（排除 100% 丢包）均值 / 客户端最新测速 |
+| 行丢包率 | `0%` / `0.8%` | `nodes[].loss_pct` | 在线有效测点 `loss_pct` 均值 / 客户端近 10 次失败率 |
 
 ## Worker 端配置
 
