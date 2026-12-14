@@ -10,14 +10,19 @@ android {
 
     defaultConfig {
         applicationId = "com.mmwx.probe.widget"
+        testInstrumentationRunner = "com.mmwx.probe.widget.CredentialUpgradeInstrumentation"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.3.0"
+        versionCode = 26
+        versionName = "0.26.0"
     }
 
     buildTypes {
         release {
+            // Opt-in only for the already installed v1閳ユ悧3 signing lineage.
+            if (providers.gradleProperty("legacyUpgrade").orNull == "true") {
+                signingConfig = signingConfigs.getByName("debug")
+            }
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -51,3 +56,11 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
 }
+
+val copyQuotaPage by tasks.registering(Sync::class) {
+    from(rootProject.file("../quota"))
+    include("index.html", "styles.css", "app.js")
+    into(layout.buildDirectory.dir("generated/quota-assets/quota"))
+}
+android.sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/quota-assets"))
+tasks.named("preBuild") { dependsOn(copyQuotaPage) }

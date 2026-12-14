@@ -22,6 +22,8 @@
     "binding": "ASSETS",
     "not_found_handling": "none",
     "run_worker_first": [
+      "/wallos",
+      "/wallos/",
       "/",
       "/index.html",
       "/api/*",
@@ -34,6 +36,7 @@
       "/probe/sw.js",
       "/quota",
       "/quota/*",
+      "/android/*",
       "/sw.js",
       "/manifest.json"
     ]

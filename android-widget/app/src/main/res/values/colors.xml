@@ -22,4 +22,16 @@
     <color name="config_bg">#0B1120</color>
     <color name="config_card">#111827</color>
     <color name="config_accent">#10B981</color>
+
+    <!-- Indigo + mint Z palette shared with portal/styles.css -->
+    <color name="z_bg">#F0F0FA</color>
+    <color name="z_surface">#FCFCFF</color>
+    <color name="z_ink">#18183A</color>
+    <color name="z_muted">#5F6185</color>
+    <color name="z_edge">#DEDFF0</color>
+    <color name="z_indigo">#272556</color>
+    <color name="z_line">#E0E1FB</color>
+    <color name="z_mint">#74ECCB</color>
+    <color name="z_mint_deep">#11968D</color>
+    <color name="z_danger">#C2334A</color>
 </resources>

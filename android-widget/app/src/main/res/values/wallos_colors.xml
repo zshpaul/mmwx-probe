@@ -1,0 +1,13 @@
+<resources>
+    <color name="wallos_due_urgent_bg">#FDE8EC</color>
+    <color name="wallos_due_urgent_fg">#B4233C</color>
+    <color name="wallos_due_soon_bg">#FEF3D7</color>
+    <color name="wallos_due_soon_fg">#9A5B06</color>
+    <color name="wallos_due_normal_bg">#ECEDFC</color>
+    <color name="wallos_due_normal_fg">#3B3A8C</color>
+    <color name="wallos_due_far_bg">#F1F2F6</color>
+    <color name="wallos_due_far_fg">#5F6185</color>
+    <color name="wallos_state_ok">#11968D</color>
+    <color name="wallos_state_key">#272556</color>
+    <color name="wallos_tile">#F5F5FB</color>
+</resources>

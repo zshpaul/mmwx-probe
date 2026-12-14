@@ -29,6 +29,7 @@ class WidgetApiClient {
         }
 
         val connection = (parsedUrl.openConnection() as HttpURLConnection).apply {
+            instanceFollowRedirects = false
             requestMethod = "GET"
             connectTimeout = CONNECT_TIMEOUT_MS
             readTimeout = READ_TIMEOUT_MS
@@ -53,6 +54,7 @@ class WidgetApiClient {
                 return@withContext FetchResult.Failure(hint, status)
             }
 
+            require(!body.contains(config.token))
             val parsed = WidgetModelsParser.parseSummary(body)
             FetchResult.Success(body, parsed)
         } catch (err: IOException) {

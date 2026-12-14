@@ -1,0 +1,15 @@
+<resources>
+    <color name="service_quota_badge">#E0F4EE</color>
+    <color name="service_quota_ink">#126B59</color>
+    <color name="service_probe_badge">#E7EAFF</color>
+    <color name="service_probe_ink">#443D99</color>
+    <color name="service_wallos_badge">#FFF0DA</color>
+    <color name="service_wallos_ink">#835318</color>
+    <color name="service_ora_badge">#E7EDFF</color>
+    <color name="service_ora_ink">#2D54A0</color>
+    <color name="service_papers_badge">#F3E9FF</color>
+    <color name="service_papers_ink">#6D4092</color>
+    <color name="service_research_badge">#E0F3F4</color>
+    <color name="service_research_ink">#16616C</color>
+    <color name="service_subtitle">#606486</color>
+</resources>

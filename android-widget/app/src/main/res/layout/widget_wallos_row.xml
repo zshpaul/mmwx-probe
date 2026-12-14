@@ -1,0 +1,13 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/wallos_tile" android:layout_width="0dp" android:layout_weight="1" android:layout_height="88dp" android:layout_margin="3dp" android:orientation="vertical" android:padding="7dp" android:background="@drawable/bg_wallos_tile">
+    <ImageView android:id="@+id/wallos_row_divider" android:layout_width="match_parent" android:layout_height="1dp" android:visibility="gone" android:importantForAccessibility="no" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="24dp" android:gravity="center_vertical" android:orientation="horizontal">
+        <FrameLayout android:layout_width="wrap_content" android:layout_height="24dp">
+            <TextView android:id="@+id/wallos_initial" android:layout_width="24dp" android:layout_height="match_parent" android:gravity="center" android:background="@drawable/bg_due_normal" android:textColor="@color/wallos_due_normal_fg" android:textSize="12sp" android:textStyle="bold" />
+            <ImageView android:id="@+id/wallos_logo" android:layout_width="36dp" android:scaleType="fitCenter" android:layout_height="match_parent" android:visibility="gone" android:importantForAccessibility="no" />
+        </FrameLayout>
+        <TextView android:id="@+id/wallos_name" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:layout_marginStart="4dp" android:maxLines="1" android:ellipsize="end" android:textColor="@color/text_primary" android:textSize="12sp" android:textStyle="bold" />
+    </LinearLayout>
+    <TextView android:id="@+id/wallos_date" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="3dp" android:maxLines="1" android:textColor="@color/text_muted" android:textSize="11sp" />
+    <TextView android:id="@+id/wallos_amount" android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end" android:textColor="@color/text_primary" android:textSize="15sp" android:textStyle="bold" android:fontFeatureSettings="tnum" />
+    <TextView android:id="@+id/wallos_due" android:layout_width="wrap_content" android:layout_height="wrap_content" android:visibility="gone" />
+</LinearLayout>

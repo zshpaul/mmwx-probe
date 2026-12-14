@@ -4,6 +4,7 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Intent
 import android.os.Bundle
+import android.view.WindowManager
 import android.view.View
 import android.widget.RadioGroup
 import android.widget.TextView
@@ -18,6 +19,9 @@ import com.mmwx.probe.widget.data.WidgetConfig
 import com.mmwx.probe.widget.data.WidgetConfigStore
 import com.mmwx.probe.widget.data.WidgetModelsParser
 import com.mmwx.probe.widget.widget.CfmonitorWidgetProvider
+import com.mmwx.probe.widget.worker.RefreshSyncStore
+import com.mmwx.probe.widget.worker.WidgetAlarmScheduler
+import com.mmwx.probe.widget.worker.WidgetKind
 import com.mmwx.probe.widget.worker.WidgetRefreshWorker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -44,6 +48,7 @@ class WidgetConfigureActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         setResult(RESULT_CANCELED)
         setContentView(R.layout.activity_widget_configure)
 
@@ -52,6 +57,13 @@ class WidgetConfigureActivity : AppCompatActivity() {
             AppWidgetManager.EXTRA_APPWIDGET_ID,
             AppWidgetManager.INVALID_APPWIDGET_ID,
         ) ?: AppWidgetManager.INVALID_APPWIDGET_ID
+
+        if (appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID &&
+            AppWidgetManager.getInstance(this).getAppWidgetInfo(appWidgetId)?.provider !=
+            ComponentName(this, CfmonitorWidgetProvider::class.java)) {
+            finish()
+            return
+        }
 
         inputUrl = findViewById(R.id.input_base_url)
         inputToken = findViewById(R.id.input_token)
@@ -69,7 +81,8 @@ class WidgetConfigureActivity : AppCompatActivity() {
         }
         val initial = existing ?: store.getDraftDefaults()
         inputUrl.setText(initial.baseUrl)
-        inputToken.setText(initial.token)
+        inputToken.isSaveEnabled = false
+        if (initial.token.isNotEmpty()) inputToken.hint = "已保存，留空沿用"
         when (initial.refreshMinutes) {
             30 -> intervalGroup.check(R.id.radio_30m)
             60 -> intervalGroup.check(R.id.radio_60m)
@@ -104,8 +117,13 @@ class WidgetConfigureActivity : AppCompatActivity() {
 
     private fun readConfigFromForm(): WidgetConfig? {
         val url = WidgetModelsParser.normalizeBaseUrl(inputUrl.text?.toString().orEmpty())
-        val token = inputToken.text?.toString()?.trim().orEmpty()
-        if (url.isBlank() || !WebNavigationPolicy.isAllowedAppUrl(url)) {
+        val saved = store.getConfig(appWidgetId) ?: store.getDraftDefaults()
+        val token = inputToken.text?.toString()?.trim().orEmpty().ifBlank {
+            saved.token.takeIf { it.isNotBlank() && saved.baseUrl == url }.orEmpty()
+        }
+        val address = runCatching { java.net.URI(url) }.getOrNull()
+        if (address?.scheme != "https" || address.host.isNullOrBlank() ||
+            address.rawUserInfo != null || address.rawQuery != null || address.rawFragment != null) {
             showStatus("请填写有效的 HTTPS 服务地址（如 https://probe.example.com）")
             return null
         }
@@ -141,7 +159,8 @@ class WidgetConfigureActivity : AppCompatActivity() {
     private fun saveAndApply() {
         val config = readConfigFromForm() ?: return
         if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) {
-            showStatus("请从桌面添加 MMWX Probe 小组件，或点击下方“添加到主屏幕”")
+            store.saveDefaults(config)
+            finish()
             return
         }
 
@@ -149,7 +168,10 @@ class WidgetConfigureActivity : AppCompatActivity() {
         uiScope.launch {
             store.saveConfig(appWidgetId, config)
             when (val result = apiClient.fetchSummary(config)) {
-                is FetchResult.Success -> store.saveSnapshot(appWidgetId, result.rawJson)
+                is FetchResult.Success -> {
+                    store.saveSnapshot(appWidgetId, result.rawJson)
+                    RefreshSyncStore.recordSuccess(this@WidgetConfigureActivity, WidgetKind.PROBE, appWidgetId)
+                }
                 is FetchResult.Failure -> store.saveError(appWidgetId, result.message)
             }
 
@@ -160,7 +182,9 @@ class WidgetConfigureActivity : AppCompatActivity() {
                 this@WidgetConfigureActivity,
                 appWidgetId,
                 config.refreshMinutes,
+                replaceSchedule = true,
             )
+            WidgetAlarmScheduler.align(this@WidgetConfigureActivity, WidgetKind.PROBE, forceReschedule = true)
 
             val resultIntent = Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
             setResult(RESULT_OK, resultIntent)
@@ -174,13 +198,12 @@ class WidgetConfigureActivity : AppCompatActivity() {
             showStatus("请先填写有效的 HTTPS 服务地址")
             return
         }
-        store.saveAppBaseUrl(url)
-        val launchIntent = Intent(this, MainWebActivity::class.java).apply {
-            if (appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
-                putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
-            }
+        val preview = if (appWidgetId > 0 && url == store.getEffectiveBaseUrl(appWidgetId)) {
+            Intent(this, MainWebActivity::class.java).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+        } else {
+            Intent(Intent.ACTION_VIEW, android.net.Uri.parse(WidgetModelsParser.buildPwaUrl(url)))
         }
-        startActivity(launchIntent)
+        runCatching { startActivity(preview) }.onFailure { showStatus("无法打开预览") }
     }
 
     private fun setBusy(busy: Boolean, message: String? = null) {

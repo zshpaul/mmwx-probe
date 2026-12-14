@@ -1,9 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.CfmonitorWidget" parent="Theme.Material3.Dark.NoActionBar">
-        <item name="colorPrimary">@color/config_accent</item>
-        <item name="colorSecondary">@color/speed_up</item>
-        <item name="android:windowBackground">@color/config_bg</item>
-        <item name="android:statusBarColor">@color/config_bg</item>
+    <!-- Light indigo + mint Z chrome, matching the zsh-web.uk portal. Widgets use their own colors. -->
+    <style name="Base.Theme.CfmonitorWidget" parent="Theme.Material3.Light.NoActionBar">
+        <item name="colorPrimary">@color/z_indigo</item>
+        <item name="colorOnPrimary">@color/z_surface</item>
+        <item name="colorPrimaryContainer">@color/z_line</item>
+        <item name="colorOnPrimaryContainer">@color/z_indigo</item>
+        <item name="colorSecondary">@color/z_mint_deep</item>
+        <item name="colorSecondaryContainer">@color/z_mint</item>
+        <item name="colorOnSecondaryContainer">@color/z_indigo</item>
+        <item name="colorSurface">@color/z_surface</item>
+        <item name="colorSurfaceContainerHigh">@color/z_bg</item>
+        <item name="colorOnSurface">@color/z_ink</item>
+        <item name="colorOnSurfaceVariant">@color/z_muted</item>
+        <item name="colorError">@color/z_danger</item>
+        <item name="android:colorBackground">@color/z_bg</item>
+        <item name="android:windowBackground">@color/web_canvas</item>
+        <item name="android:statusBarColor">@color/z_bg</item>
+        <item name="android:windowLightStatusBar">true</item>
     </style>
+
+    <style name="Theme.CfmonitorWidget" parent="Base.Theme.CfmonitorWidget" />
 </resources>

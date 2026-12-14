@@ -1,0 +1,1 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/quota_line" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center" android:paddingVertical="2dp" android:orientation="horizontal" />

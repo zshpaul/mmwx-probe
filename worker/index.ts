@@ -1,3 +1,4 @@
+import { serviceFrame } from "./service-frame";
 import { cfsmReport, cfsmNodes, cfsmHistory, cfsmTrafficBaseline, type CfsmEnv } from "./cfsm";
 import { visitorResponse } from "./visitor";
 import { clientLatency } from "./client-latency";
@@ -13,6 +14,9 @@ export interface Env extends CfsmEnv {
   CLIENT_LATENCY_DB?: D1Database;
   CLIENT_LATENCY_TOKEN?: string;
   WIDGET_TOKEN?: string;
+  QUOTA_TOKEN?: string;
+  PREVIEW_PRIVATE_ENTRIES?: string;
+  PREVIEW_WALLOS_FRAME?: string;
 }
 
 const LEGACY_PROBE_HOST = "probe.zsh-web.uk";
@@ -181,6 +185,51 @@ export async function handleFetch(request: Request, env: Env): Promise<Response>
   const incoming = new URL(request.url);
   const legacyProbe = isLegacyProbeHost(incoming.hostname);
   const portalStrict = isPortalStrictHost(incoming.hostname);
+
+  if (incoming.pathname.startsWith("/android/")) {
+    const apk = /^\/android\/(zsh-[1-9]\d{0,9}\.apk)$/.exec(incoming.pathname);
+    if (incoming.origin !== "https://zsh-web.uk" || incoming.search ||
+        (!apk && incoming.pathname !== "/android/latest.json")) return new Response(null, { status: 404 });
+    if (request.method !== "GET" && request.method !== "HEAD") {
+      return new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } });
+    }
+    const asset = await env.ASSETS.fetch(new Request(incoming.href));
+    if (asset.status !== 200) return new Response(null, { status: 404 });
+    const headers = new Headers(asset.headers);
+    headers.set("X-Content-Type-Options", "nosniff");
+    headers.set("Content-Type", apk ? "application/vnd.android.package-archive" : "application/json; charset=utf-8");
+    headers.set("Cache-Control", apk ? "public, max-age=31536000, immutable" : "no-store");
+    if (apk) headers.set("Content-Disposition", `attachment; filename="${apk[1]}"`);
+    return new Response(request.method === "HEAD" ? null : asset.body, { headers });
+  }
+
+  const frame = env.PREVIEW_WALLOS_FRAME === "1" ? serviceFrame(request) : undefined;
+  if (frame) return frame;
+
+  // Keep privileged documents on separate origins. Never fetch upstream here.
+  if (env.PREVIEW_PRIVATE_ENTRIES === "1" && incoming.origin === "https://zsh-web.uk") {
+    const entry = /^\/(wallos|papers)\/?$/.exec(incoming.pathname);
+    if (entry) {
+      if (request.method !== "GET" && request.method !== "HEAD") {
+        return new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } });
+      }
+      const mode = request.headers.get("Sec-Fetch-Mode");
+      const dest = request.headers.get("Sec-Fetch-Dest");
+      if ((mode && mode !== "navigate") || (dest && dest !== "document")) {
+        return new Response(null, { status: 403 });
+      }
+      return new Response(null, {
+        status: 303,
+        headers: {
+          // An explicit empty fragment prevents inheritance of a caller's fragment.
+          Location: `https://${entry[1]}.zsh-web.uk/#`,
+          "Referrer-Policy": "no-referrer",
+          "Cache-Control": "no-store",
+          "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
+        },
+      });
+    }
+  }
 
   // /quota* 路由仅服务于统一主域（含预览域名），旧探针域名不挂载该入口。
   if (!legacyProbe) {

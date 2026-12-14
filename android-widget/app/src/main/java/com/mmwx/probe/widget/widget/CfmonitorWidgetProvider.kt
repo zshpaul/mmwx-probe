@@ -13,6 +13,9 @@ import com.mmwx.probe.widget.data.WidgetConfigStore
 import com.mmwx.probe.widget.data.WidgetFormatter
 import com.mmwx.probe.widget.ui.MainWebActivity
 import com.mmwx.probe.widget.ui.WidgetConfigureActivity
+import com.mmwx.probe.widget.worker.RefreshSyncStore
+import com.mmwx.probe.widget.worker.WidgetAlarmScheduler
+import com.mmwx.probe.widget.worker.WidgetKind
 import com.mmwx.probe.widget.worker.WidgetRefreshWorker
 
 class CfmonitorWidgetProvider : AppWidgetProvider() {
@@ -22,15 +25,22 @@ class CfmonitorWidgetProvider : AppWidgetProvider() {
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray,
     ) {
+        refreshWidgets(context, appWidgetManager, appWidgetIds)
+    }
+
+    private fun refreshWidgets(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray, replaceSchedule: Boolean = false) {
         val store = WidgetConfigStore(context)
         for (appWidgetId in appWidgetIds) {
             updateAppWidget(context, appWidgetManager, appWidgetId)
             val config = store.getConfig(appWidgetId)
             if (config != null) {
-                WidgetRefreshWorker.schedulePeriodic(context, appWidgetId, config.refreshMinutes)
-                WidgetRefreshWorker.enqueueImmediate(context, appWidgetId)
+                WidgetRefreshWorker.schedulePeriodic(context, appWidgetId, config.refreshMinutes, replaceSchedule)
+                if (store.getSnapshot(appWidgetId) == null && store.getError(appWidgetId) == null) {
+                    WidgetRefreshWorker.enqueueImmediate(context, appWidgetId, initialOnly = true)
+                }
             }
         }
+        WidgetAlarmScheduler.align(context, WidgetKind.PROBE, forceReschedule = replaceSchedule)
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -42,7 +52,7 @@ class CfmonitorWidgetProvider : AppWidgetProvider() {
                     ComponentName(context, CfmonitorWidgetProvider::class.java),
                 )
                 if (ids.isNotEmpty()) {
-                    onUpdate(context, manager, ids)
+                    refreshWidgets(context, manager, ids, replaceSchedule = true)
                 }
             }
             ACTION_REFRESH -> {
@@ -54,7 +64,7 @@ class CfmonitorWidgetProvider : AppWidgetProvider() {
                     val manager = AppWidgetManager.getInstance(context)
                     val views = buildBaseViews(context, appWidgetId, refreshing = true)
                     manager.partiallyUpdateAppWidget(appWidgetId, views)
-                    WidgetRefreshWorker.enqueueImmediate(context, appWidgetId)
+                    WidgetRefreshWorker.enqueueImmediate(context, appWidgetId, force = true)
                 }
             }
         }
@@ -64,8 +74,14 @@ class CfmonitorWidgetProvider : AppWidgetProvider() {
         val store = WidgetConfigStore(context)
         for (appWidgetId in appWidgetIds) {
             WidgetRefreshWorker.cancel(context, appWidgetId)
+            RefreshSyncStore.clearWidget(context, WidgetKind.PROBE, appWidgetId)
             store.deleteWidget(appWidgetId)
         }
+        WidgetAlarmScheduler.syncAfterDelete(context, WidgetKind.PROBE, appWidgetIds)
+    }
+
+    override fun onDisabled(context: Context) {
+        WidgetAlarmScheduler.cancel(context, WidgetKind.PROBE)
     }
 
     companion object {

@@ -18,7 +18,8 @@
     "dev": "vite",
     "build": "tsc -b && vite build && node scripts/assemble-dist.mjs",
     "preview": "vite preview",
-    "deploy": "npm run build && wrangler deploy",
+    "stage:android": "node scripts/android-release.mjs android-widget/app/build/outputs/apk/release/app-release.apk",
+    "deploy": "npm run build && node scripts/android-release.mjs && wrangler deploy",
     "typecheck": "tsc --noEmit",
     "test": "node scripts/test.mjs"
   },
@@ -42,6 +43,7 @@
   },
   "devDependencies": {
     "esbuild": "^0.28.1",
+    "miniflare": "4.20260730.0",
     "@cloudflare/workers-types": "^5.20260731.1",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",

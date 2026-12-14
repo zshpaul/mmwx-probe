@@ -113,7 +113,8 @@ object WidgetModelsParser {
 
     fun buildSummaryEndpoint(baseUrl: String): String {
         val normalized = normalizeBaseUrl(baseUrl)
-        return "$normalized/api/widget/v1/summary"
+        val probe = if (normalized.equals(AppHome.DEFAULT, ignoreCase = true)) "$normalized/probe" else normalized
+        return "$probe/api/widget/v1/summary"
     }
 
     fun buildPwaUrl(baseUrl: String): String {

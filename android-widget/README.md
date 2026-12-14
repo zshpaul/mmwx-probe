@@ -48,7 +48,7 @@ wrangler secret put WIDGET_TOKEN
 
 ## 网页 App 封装与安全边界（`MainWebActivity`）
 
-- **启动与配置**：`MainWebActivity` 为应用主入口（`MAIN` / `LAUNCHER`），首次未配置服务地址时展示配置引导页，支持保存与修改 HTTPS Base URL（本地调试允许 `localhost` / `127.0.0.1` / `10.0.2.2`）。
+- **启动与配置**：从桌面图标启动默认打开 `https://zsh-web.uk/`，网页直接读取线上版本。首次升级仅把旧默认 `https://probe.zsh-web.uk/` 迁到统一首页，保留自定义地址。齿轮可保存自定义首页或恢复默认。桌面小组件仍优先用各自的独立配置，支持旧域和主域 `/probe/`，主域根地址也会自动补探针前缀。
 - **WebView 能力**：启用 `javaScriptEnabled`、`domStorageEnabled`（`localStorage`）、`databaseEnabled`、首方 Cookie（禁用第三方 Cookie），并通过 `androidx.webkit` 在系统支持时开启 `WEB_AUTHENTICATION_SUPPORT_FOR_BROWSER`，支持 `mmwx-probe` 的 Passkey 登录流程及 `#mmwx_token=` / `/login` 鉴权跳转。
 - **安全约束**：
   - 禁用 `file://`、`content://` 访问与混合内容（`MIXED_CONTENT_NEVER_ALLOW`），拒绝任何非法证书（`onReceivedSslError` 仅执行 `cancel()`）；
@@ -79,7 +79,26 @@ gradle assembleDebug
 
 > 注：本仓库未提交二进制 `gradle/wrapper/gradle-wrapper.jar`，可在已安装 Gradle 的环境中执行 `gradle wrapper` 生成，或直接由 Android Studio 打开同步。
 >
-> **覆盖升级说明**：当前 `applicationId` 保持为 `com.mmwx.probe.widget`、`versionCode` 为 `3`（`versionName = "0.3.0"`），并监听 `ACTION_MY_PACKAGE_REPLACED` 在覆盖安装后自动刷新已有桌面小组件及保留本地配置；只要新旧 APK 使用同一调试签名密钥（同机 `~/.android/debug.keystore`），即可不卸载直接覆盖安装。
+### v5 双桌面小组件
+
+`0.5.0` 可从 v4 的齿轮 → 检查应用更新覆盖安装，或下载 `https://zsh-web.uk/android/zsh-5.apk`。长按桌面 → 小组件 → ZSH 服务，分别选择「额度」和「MMWX Probe 节点状态列表」。支持固定小组件的启动器也可以从 App 齿轮分别添加。如跳过配置，点击额度组件的齿轮设置。使用额度页的原令牌，不是 Probe 的 Widget Token；每个实例独立保存，修改时留空沿用。点击标题或账号打开 App 内额度页，网页登录与原生令牌分离。
+
+周期为 15/30/60 分钟，由系统调度，可能受省电影响。手动刷新才发送 `refresh=1`。只用 HTTPS Bearer 请求，禁止重定向，不持久化额度响应。401/403 清除对应失效令牌并提示重新配置。普通账号显示 5h、7d，FlyAPI 显示 1d、7d。
+
+### v4 覆盖升级与发布
+
+v4 (`0.4.0`) 包名仍为 `com.mmwx.probe.widget`。旧包首次需手动下载 `https://zsh-web.uk/android/zsh-4.apk` 并由系统确认安装。以后使用「齿轮 → 检查应用更新」；仅在用户点选后检查固定 `https://zsh-web.uk/android/latest.json`，下载前再次确认。拒绝重定向；版本必须严格递增且归档包名、签名、长度和 SHA-256 匹配。系统可能要求为本应用允许安装，取消不影响现有版本。网页无原生安装接口。`ACTION_MY_PACKAGE_REPLACED` 刷新已有小组件。
+
+在**保有原签名**的构建机上从仓库根运行（JDK 17、`JAVA_HOME`、`ANDROID_HOME`、SDK 35）。`legacyUpgrade` 仅供原调试证书已安装群体使用，release 本身不可调试。证书不要入库，换证书不能直接覆盖安装。
+
+```sh
+gradle -p android-widget --no-daemon -PlegacyUpgrade=true testDebugUnitTest testReleaseUnitTest assembleRelease
+npm run build
+npm run stage:android
+node scripts/android-release.mjs
+```
+
+发布前比对线上最新清单。每次原生更新递增 `versionCode`，不得复用已发布的版本 URL。脚本验签并生成 `dist/android/`，单文件上限 25 MiB。`npm run deploy` 会校验已暂存的清单与包，网页构建不清理这个目录。在干净环境先恢复已核验的原始发布文件（含仍需保留的旧版本），不要重编同版本替换线上字节。正式发布后比对 HTTPS 下载文件摘要，清单应为 `no-store`，APK 为 `immutable`。
 
 ## 当前验证状态与限制
 
@@ -90,3 +109,17 @@ gradle assembleDebug
   - 全仓库 TypeScript `tsc --noEmit` 与现有测试套件。
 - **未验证（受限于当前环境无物理设备且 BIOS/固件未开启硬件虚拟化 `VirtualizationFirmwareEnabled=False`，无法启动 Android 模拟器）**：
   - Android 真机或模拟器桌面添加小组件、缩放布局、至少 5 行节点滚动展示、定时唤醒与点击跳转 PWA 实测及截图。
+
+
+## v12 in-app sign-in
+
+| Service | Implemented | Device acceptance or current limitation |
+| --- | --- | --- |
+| Quota | In-app reader and native Bearer request using the existing quota default. | Verify access with the actual quota credential. |
+| Probe | In-app navigation to the existing Passkey flow. Widget token stays separate. | Verify Passkey on the device and configured server. |
+| Wallos | Original site and login form in WebView. API key is configured separately. | No native password saving or autofill for the original form. Verify login, cookies, and logout. |
+| ORA | In-app navigation to ORA and the configured Access origin. | Verify identity-provider compatibility and WebSocket connection/reconnect. |
+| Papers | Native Keystore-backed Basic credential settings and a scoped WebView challenge handler. | Verify login, session and opening/downloading a real PDF. |
+| Research workspace | Native Keystore-backed Basic credential settings and a scoped WebView challenge handler on port 8443. | Verify login and session on the device. |
+
+The APK preserves the package, signing certificate, existing preferences and WebView profile. Server expiry and revocation still apply. The two-phase credential instrumentation test must be run on a disposable device before and after a same-signature APK replacement; it does not log credential values. The Android test APK has been built, but the device test has not yet run.

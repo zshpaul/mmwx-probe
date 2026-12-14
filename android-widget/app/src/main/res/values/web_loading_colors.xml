@@ -1,0 +1,6 @@
+<resources>
+    <color name="web_canvas">#F0F0FA</color>
+    <color name="web_placeholder">#DFE0EE</color>
+    <color name="web_label">#272556</color>
+    <color name="web_tile">#FCFCFF</color>
+</resources>

@@ -147,6 +147,10 @@ class WidgetModelsAndFormatterTest {
         assertTrue(WebNavigationPolicy.isAllowedAppUrl("http://10.0.2.2:8787"))
         assertFalse(WebNavigationPolicy.isAllowedAppUrl("http://probe.example.com"))
         assertFalse(WebNavigationPolicy.isAllowedAppUrl("file:///etc/passwd"))
+        assertEquals("https://monitor.zsh-web.uk:8443", WebNavigationPolicy.basicOrigin(
+            "https://monitor.zsh-web.uk:8443/", "monitor.zsh-web.uk", "Private Monitor"))
+        assertNull(WebNavigationPolicy.basicOrigin("https://monitor.zsh-web.uk/", "monitor.zsh-web.uk", "Private Monitor"))
+        assertNull(WebNavigationPolicy.basicOrigin("https://papers.zsh-web.uk/", "untrusted.test", "Private Research Library"))
         assertFalse(WebNavigationPolicy.isAllowedAppUrl("javascript:alert(1)"))
 
         assertEquals(
@@ -154,14 +158,14 @@ class WidgetModelsAndFormatterTest {
             WebNavigationPolicy.decideNavigation("https://probe.example.com", "https://probe.example.com/#/server/0"),
         )
         assertEquals(
-            NavigationDecision.ALLOW_IN_WEBVIEW,
+            NavigationDecision.BLOCK,
             WebNavigationPolicy.decideNavigation(
                 "https://probe.example.com",
                 "https://panel.example.com/#mmwx_token=abc",
             ),
         )
         assertEquals(
-            NavigationDecision.ALLOW_IN_WEBVIEW,
+            NavigationDecision.OPEN_EXTERNAL_BROWSER,
             WebNavigationPolicy.decideNavigation(
                 "https://probe.example.com",
                 "https://panel.example.com/login",
