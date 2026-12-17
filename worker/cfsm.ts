@@ -23,6 +23,10 @@ type CfsmMetadata = {
 type CfsmNode = { id: string; name: string; secret: string; ipv6_nodes?: boolean; metadata?: CfsmMetadata };
 type CfsmConfig = { status: "disabled" | "invalid"; nodes: [] } | { status: "enabled"; nodes: CfsmNode[] };
 
+// Retired CFSM node IDs filtered out in code so write-only CFSM_NODES secrets
+// containing active siblings (e.g. cfsm-1) do not need to be rotated/rewritten.
+const RETIRED_CFSM_IDS = new Set(["cfsm-2"]);
+
 // Treat the whole registry as invalid if any entry is ambiguous or malformed.
 function configFor(env: CfsmEnv): CfsmConfig {
   if (env.CFSM_NODES === undefined || env.CFSM_NODES === "") return { status: "disabled", nodes: [] };
@@ -70,8 +74,12 @@ function configFor(env: CfsmEnv): CfsmConfig {
       }
       publicMetadata = m as CfsmMetadata;
     }
-    ids.add(id); secrets.add(secret); nodes.push({ id, name, secret, ipv6_nodes: ipv6_nodes === true, metadata: publicMetadata });
+    ids.add(id); secrets.add(secret);
+    if (!RETIRED_CFSM_IDS.has(id)) {
+      nodes.push({ id, name, secret, ipv6_nodes: ipv6_nodes === true, metadata: publicMetadata });
+    }
   }
+  if (nodes.length === 0) return { status: "disabled", nodes: [] };
   return { status: "enabled", nodes };
 }
 type Metrics = Record<string, unknown>;
