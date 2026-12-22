@@ -33,7 +33,7 @@ body { margin: 0; padding: 12px; background: #0f1116; color: #f5f6f8; font-famil
 .tone-warn { background: #f59e0b; }
 .tone-caution { background: #eab308; }
 .card-stale { border-style: dashed; }
-.card-issue { background: radial-gradient(circle at 18% 18%, #d92d3a, #6e0e18); border-color: #d92d3a; }
+.card-issue { background: radial-gradient(circle at 50% 50%, #d92d3a, #6e0e18); border-color: #d92d3a; }
 .card-issue .card-sub,
 .card-issue .metric-key,
 .card-issue .metric-rst,
