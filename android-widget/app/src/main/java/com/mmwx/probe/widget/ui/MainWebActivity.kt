@@ -642,6 +642,22 @@ class MainWebActivity : AppCompatActivity() {
                     return assets.shouldInterceptRequest(uri) ?: quotaResponse(404)
                 }
                 val endpoint = "$origin/quota/quota-widget.json"
+                if (url == "$origin/quota/order/reset") {
+                    com.mmwx.probe.widget.data.QuotaOrderStore(this@MainWebActivity).reset()
+                    view.post {
+                        com.mmwx.probe.widget.widget.QuotaWidgetProvider.rerenderAll(this@MainWebActivity)
+                    }
+                    return quotaResponse(200, """{"order":[]}""")
+                }
+                if (url.startsWith("$origin/quota/order/set?")) {
+                    val saved = com.mmwx.probe.widget.data.QuotaOrderStore(this@MainWebActivity)
+                        .write(com.mmwx.probe.widget.data.QuotaOrderStore.parseOrderJson(uri.getQueryParameter("ids")))
+                    view.post {
+                        com.mmwx.probe.widget.widget.QuotaWidgetProvider.rerenderAll(this@MainWebActivity)
+                    }
+                    val resp = org.json.JSONObject().put("order", org.json.JSONArray(saved)).toString()
+                    return quotaResponse(200, resp)
+                }
                 if (url != endpoint && url != "$endpoint?refresh=1") return quotaResponse(404)
                 val token = quotaToken(widgetId) ?: return quotaResponse(401)
                 return when (val result = runBlocking { com.mmwx.probe.widget.data.QuotaApiClient().fetch(token, uri.query != null) }) {
@@ -652,7 +668,13 @@ class MainWebActivity : AppCompatActivity() {
                                 .filter { com.mmwx.probe.widget.data.QuotaConfigStore(this@MainWebActivity, it).token == token }
                                 .forEach { com.mmwx.probe.widget.widget.QuotaWidgetProvider.render(this@MainWebActivity, it, result) }
                         }
-                        quotaResponse(200, result.json)
+                        val order = com.mmwx.probe.widget.data.QuotaOrderStore(this@MainWebActivity).read()
+                        val body = try {
+                            org.json.JSONObject(result.json).put("account_order", org.json.JSONArray(order)).toString()
+                        } catch (_: Exception) {
+                            result.json
+                        }
+                        quotaResponse(200, body)
                     }
                     is com.mmwx.probe.widget.data.QuotaFetchResult.Failure -> quotaResponse(if (result.expired) 401 else 503)
                 }

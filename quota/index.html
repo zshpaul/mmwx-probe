@@ -14,6 +14,7 @@
         <a class="back-home" href="/">zsh-web.uk</a>
         <div class="actions">
           <span class="timestamp" id="updated-at">等待验证令牌</span>
+          <button type="button" class="btn" id="sort-btn" disabled>排序</button>
           <button type="button" class="btn" id="refresh-btn" disabled>刷新</button>
           <button type="button" class="btn btn-subtle" id="logout-btn" hidden>清除令牌</button>
         </div>
@@ -28,6 +29,8 @@
         </form>
         <p class="error-msg" id="auth-error" role="alert" hidden></p>
       </section>
+
+      <section class="order-panel" id="order-panel" aria-label="调整账号显示顺序" hidden></section>
 
       <main class="cards" id="quota-list" aria-live="polite" hidden></main>
     </div>

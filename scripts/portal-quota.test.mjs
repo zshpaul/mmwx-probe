@@ -47,12 +47,16 @@ assert.doesNotMatch(portalHtml, /mmwx|mmw\.zsh-web\.uk|magpie/i);
 
 const quotaHtml = readFileSync("quota/index.html", "utf8");
 const quotaJs = readFileSync("quota/app.js", "utf8");
+const quotaCss = readFileSync("quota/styles.css", "utf8");
 assert.ok(!quotaJs.includes("innerHTML"), "/quota/ UI must not use innerHTML");
 assert.ok(quotaJs.includes("Authorization: `Bearer ${activeToken}`"), "/quota/ must send Authorization header");
 assert.ok(quotaJs.includes('searchParams.delete("token")'), "/quota/ must strip stray URL token params");
 assert.ok(quotaJs.includes("最后同步："), "/quota/ UI must display last synced time");
 assert.ok(quotaJs.includes("电脑离线"), "/quota/ UI must display offline cache notice");
-assert.ok(quotaHtml.includes('/quota/app.js'), "/quota/ uses external script for strict CSP");
+assert.ok(quotaJs.includes("dubiasHasIssue") && quotaJs.includes("card-issue"), "/quota/ UI must highlight dubias issues");
+assert.ok(quotaJs.includes("sortAccounts") && quotaJs.includes("恢复默认") && quotaJs.includes("/quota/order/set"), "/quota/ UI must support account sorting synced with Android");
+assert.ok(quotaCss.includes("#d92d3a") && quotaCss.includes("#6e0e18") && quotaCss.includes("#FF4500"), "/quota/ CSS must match desktop alert colors");
+assert.ok(quotaHtml.includes('/quota/app.js') && quotaHtml.includes('id="sort-btn"') && quotaHtml.includes('id="order-panel"'), "/quota/ uses external script and sort controls");
 
 // 2. 打包 worker/quota.ts 与 worker/index.ts 做路由与 fail-closed 鉴权单测。
 const directory = mkdtempSync(join(tmpdir(), "portal-quota-test-"));

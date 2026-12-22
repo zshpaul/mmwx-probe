@@ -2,15 +2,25 @@ body { margin: 0; padding: 12px; background: #0f1116; color: #f5f6f8; font-famil
 .topbar, .actions { display: flex; align-items: center; gap: 8px; }
 .topbar { justify-content: space-between; margin-bottom: 10px; font-size: 12px; color: #8a919d; flex-wrap: wrap; }
 .back-home { color: #d6dce6; }
-.btn, .auth-form input[type=password] { background: #1c212b; color: #d6dce6; border: 1px solid #2b3240; border-radius: 8px; padding: 4px 10px; font-size: 12px; }
-.card, .auth-panel { background: #161a22; border: 1px solid #252b36; border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; }
+.btn, .auth-form input[type=password] { background: #1c212b; color: #d6dce6; border: 1px solid #2b3240; border-radius: 8px; padding: 4px 10px; font-size: 12px; cursor: pointer; }
+.btn:disabled { opacity: 0.45; cursor: default; }
+.btn-sm { padding: 2px 7px; font-size: 11px; }
+.btn-active { border-color: #28e07b; color: #86e8b0; }
+.card, .auth-panel, .order-panel { background: #161a22; border: 1px solid #252b36; border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; }
 .auth-form { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 12px; }
 .auth-panel h2 { font-size: 14px; margin: 0 0 8px; }
 .error-msg { color: #ff6369; font-size: 12px; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.card-top { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; }
+.card-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; flex-wrap: wrap; }
+.card-title-group { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .card-title { font-weight: 600; font-size: 14px; }
-.card-sub { font-size: 11px; color: #8a919d; }
+.card-sub { font-size: 11px; color: #8a919d; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plan-badge { border-radius: 6px; padding: 1px 6px; font-size: 9px; font-weight: 700; letter-spacing: 0.6px; border: 1px solid #30343b; color: #c9ced8; background: #1d1f24; }
+.plan-plus { color: #86e8b0; background: #12251b; border-color: #1f4630; }
+.plan-team { color: #7dd3fc; background: #0f2433; border-color: #1e425e; }
+.plan-prolite { color: #c9b8ff; background: #1c1830; border-color: #352c5c; }
+.plan-pro { color: #f2b08f; background: #2a1912; border-color: #5a3324; }
+.error-dot { width: 8px; height: 8px; border-radius: 50%; background: #FF4500; box-shadow: 0 0 0 1.5px #050505; display: inline-block; flex-shrink: 0; }
 .metric-row { display: flex; align-items: center; gap: 8px; margin-top: 5px; font-size: 12px; }
 .metric-key { width: 28px; color: #8a919d; }
 .bar { flex: 1; height: 6px; background: #242934; border-radius: 99px; overflow: hidden; }
@@ -23,5 +33,30 @@ body { margin: 0; padding: 12px; background: #0f1116; color: #f5f6f8; font-famil
 .tone-warn { background: #f59e0b; }
 .tone-caution { background: #eab308; }
 .card-stale { border-style: dashed; }
+.card-issue { background: radial-gradient(circle at 18% 18%, #d92d3a, #6e0e18); border-color: #d92d3a; }
+.card-issue .card-sub,
+.card-issue .metric-key,
+.card-issue .metric-rst,
+.card-issue .card-meta,
+.card-issue .dubias-label,
+.card-issue .dubias-pct { color: #fde4e6; }
+.card-issue .dubias-pred { color: #ffffff; }
+.card-issue .bar { background: rgba(0, 0, 0, 0.32); }
+.card-issue .dubias-box,
+.card-issue .card-meta { border-top-color: rgba(255, 255, 255, 0.2); }
 .card-notice { margin-top: 4px; font-size: 11px; color: #f59e0b; background: #202530; border-radius: 6px; padding: 3px 8px; }
+.card-error { margin-top: 6px; font-size: 11px; color: #ffd4c7; background: rgba(255, 69, 0, 0.16); border: 1px solid rgba(255, 69, 0, 0.4); border-radius: 6px; padding: 3px 8px; }
+.dubias-box { margin-top: 8px; padding-top: 6px; border-top: 1px solid #252b36; display: flex; flex-direction: column; gap: 4px; }
+.dubias-row { display: flex; align-items: center; gap: 7px; font-size: 11px; font-family: ui-monospace, SFMono-Regular, Consolas, "Segoe UI", sans-serif; }
+.dubias-label { width: 40px; color: #c4c8ce; flex-shrink: 0; }
+.dubias-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+.dubias-ok { background: linear-gradient(180deg, #4ade80, #16a34a); }
+.dubias-fail { background: linear-gradient(180deg, #fb5c72, #c81e37); }
+.dubias-unknown { background: linear-gradient(180deg, #7d8490, #4b5563); }
+.dubias-pred { flex: 1; color: #d6dce6; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dubias-pct { color: #aeb4be; font-variant-numeric: tabular-nums; flex-shrink: 0; }
 .card-meta { margin-top: 6px; padding-top: 5px; border-top: 1px solid #252b36; font-size: 11px; color: #8a919d; font-variant-numeric: tabular-nums; }
+.order-header { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; font-size: 12px; color: #d6dce6; flex-wrap: wrap; }
+.order-actions { display: flex; align-items: center; gap: 6px; }
+.order-item { display: flex; align-items: center; gap: 6px; padding: 5px 8px; border: 1px solid #252b36; border-radius: 8px; margin-top: 4px; background: #11151c; font-size: 12px; }
+.order-item-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

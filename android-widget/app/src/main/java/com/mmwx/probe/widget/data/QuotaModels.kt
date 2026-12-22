@@ -12,6 +12,24 @@ import android.graphics.Shader
 import org.json.JSONObject
 import kotlin.math.roundToInt
 
+data class DubiasModelResult(
+    val label: String = "",
+    val expected: String = "",
+    val prediction: String = "",
+    val predictionName: String = "",
+    val probability: Double? = null,
+    val decision: String = "",
+    val rank: Int? = null,
+    val ok: Boolean = false,
+    val error: String = "",
+)
+
+data class DubiasInfo(
+    val checkedAt: String = "",
+    val hasIssue: Boolean = false,
+    val models: Map<String, DubiasModelResult> = emptyMap(),
+)
+
 data class QuotaAccount(
     val id: String,
     val kind: String,
@@ -26,14 +44,22 @@ data class QuotaAccount(
     val flyapiDaily: String,
     val flyapiWeekly: String,
     val error: String,
+    val plan: String = "",
+    val stale: Boolean = false,
+    val dubias: DubiasInfo? = null,
 )
 
 data class QuotaSnapshot(val updatedLabel: String, val accounts: List<QuotaAccount>)
 
 object QuotaParser {
+    private val DUBIAS_ALLOWED_PREDICTIONS = mapOf(
+        "gpt-6.2-sol" to setOf("gpt-6.2-sol", "gpt-6.3-astra"),
+        "gpt-6.3-astra" to setOf("gpt-6.3-astra"),
+    )
+
     fun percent(value: Double?): Int = value?.takeIf { it.isFinite() }?.coerceIn(0.0, 100.0)?.roundToInt() ?: -1
 
-    private fun JSONObject.text(key: String): String = optString(key, "").trim().take(64)
+    private fun JSONObject.text(key: String, maxLen: Int = 64): String = optString(key, "").trim().take(maxLen)
     private fun JSONObject.number(key: String): Int? {
         if (isNull(key) || !has(key)) return null
         val value = optDouble(key, Double.NaN)
@@ -43,6 +69,88 @@ object QuotaParser {
         if (isNull(key) || !has(key)) return null
         return optDouble(key, Double.NaN).takeIf { it.isFinite() }?.roundToInt()
     }
+    private fun JSONObject.optDubias(): DubiasInfo? {
+        val obj = optJSONObject("dubias") ?: return null
+        val modelsObj = obj.optJSONObject("models")
+        val models = linkedMapOf<String, DubiasModelResult>()
+        if (modelsObj != null) {
+            val keys = modelsObj.keys()
+            while (keys.hasNext()) {
+                val modelId = keys.next()
+                val entry = modelsObj.optJSONObject(modelId) ?: continue
+                val prob = if (entry.isNull("probability") || !entry.has("probability")) {
+                    null
+                } else {
+                    entry.optDouble("probability", Double.NaN).takeIf { it.isFinite() }
+                }
+                val rank = if (entry.isNull("rank") || !entry.has("rank")) {
+                    null
+                } else {
+                    entry.optInt("rank", -1).takeIf { it > 0 }
+                }
+                models[modelId] = DubiasModelResult(
+                    label = entry.text("label", 32),
+                    expected = entry.text("expected", 64),
+                    prediction = entry.text("prediction", 64),
+                    predictionName = entry.text("prediction_name", 64),
+                    probability = prob,
+                    decision = entry.text("decision", 32),
+                    rank = rank,
+                    ok = entry.optBoolean("ok", false),
+                    error = if (entry.isNull("error")) "" else entry.text("error", 200),
+                )
+            }
+        }
+        return DubiasInfo(
+            checkedAt = obj.text("checked_at", 48),
+            hasIssue = obj.optBoolean("has_issue", false),
+            models = models,
+        )
+    }
+
+    /** Matches desktop notch_ui.py dubias_entry_ok exactly. */
+    fun dubiasEntryOk(modelId: String, entry: DubiasModelResult?): Boolean? {
+        if (entry == null) return null
+        if (entry.error.isNotBlank()) return false
+        val pred = entry.prediction.trim().lowercase()
+        val decision = entry.decision.trim().lowercase()
+        if (pred.isNotEmpty() && decision !in setOf("not_model", "unscorable", "error")) {
+            val allowed = DUBIAS_ALLOWED_PREDICTIONS[modelId] ?: setOf(modelId)
+            return pred in allowed
+        }
+        return entry.ok
+    }
+
+    /** Matches desktop notch_ui.py dubias_has_issue exactly. */
+    fun dubiasHasIssue(account: QuotaAccount): Boolean {
+        val dubias = account.dubias ?: return false
+        if (dubias.models.isNotEmpty()) {
+            return dubias.models.any { (modelId, entry) -> dubiasEntryOk(modelId, entry) == false }
+        }
+        return dubias.hasIssue
+    }
+
+    fun accountKey(account: QuotaAccount): String {
+        val id = account.id.trim()
+        if (id.isNotEmpty()) return id
+        return "${account.kind}:${account.subtitle.ifBlank { account.title }}"
+    }
+
+    fun sortAccounts(accounts: List<QuotaAccount>, order: List<String>): List<QuotaAccount> {
+        if (order.isEmpty()) return accounts
+        val rank = LinkedHashMap<String, Int>(order.size)
+        for (raw in order) {
+            val key = raw.trim()
+            if (key.isNotEmpty() && key !in rank) {
+                rank[key] = rank.size
+            }
+        }
+        val fallback = rank.size
+        return accounts
+            .withIndex()
+            .sortedWith(compareBy({ rank[accountKey(it.value)] ?: fallback }, { it.index }))
+            .map { it.value }
+    }
 
     fun parse(raw: String): QuotaSnapshot {
         val root = JSONObject(raw)
@@ -50,7 +158,7 @@ object QuotaParser {
         val accounts = List(list.length()) { i ->
             val item = list.getJSONObject(i)
             QuotaAccount(
-                id = item.text("id"),
+                id = item.text("id", 128),
                 kind = item.text("kind").ifBlank { "codex" },
                 title = item.text("title").ifBlank { "Account" },
                 subtitle = item.text("subtitle"),
@@ -62,7 +170,10 @@ object QuotaParser {
                 pace7d = item.pace("pace_7d"),
                 flyapiDaily = item.text("flyapi_daily"),
                 flyapiWeekly = item.text("flyapi_weekly"),
-                error = item.text("error"),
+                error = if (item.isNull("error")) "" else item.text("error", 200),
+                plan = item.text("plan", 32),
+                stale = item.optBoolean("stale", false),
+                dubias = item.optDubias(),
             )
         }
         return QuotaSnapshot(root.text("updated_label").ifBlank { "--:--" }, accounts)
@@ -94,13 +205,15 @@ object QuotaRingRenderer {
         val cx = 24f
         val cy = 24f
 
-        // Dark radial gradient circle background (transparent outside the ring).
+        val hasDubiasIssue = QuotaParser.dubiasHasIssue(account)
+
+        // Radial gradient circle background: red (#d92d3a -> #6e0e18) on dubias issue, dark otherwise.
         val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
             shader = RadialGradient(
                 cx, cy, 18f,
-                AndroidColor.parseColor("#191D23"),
-                AndroidColor.parseColor("#090B0E"),
+                AndroidColor.parseColor(if (hasDubiasIssue) "#D92D3A" else "#191D23"),
+                AndroidColor.parseColor(if (hasDubiasIssue) "#6E0E18" else "#090B0E"),
                 Shader.TileMode.CLAMP,
             )
         }
@@ -113,8 +226,8 @@ object QuotaRingRenderer {
         // Center provider glyph.
         drawProviderGlyph(canvas, account.kind, cx, cy, 15f)
 
-        // Stale / error badge dot.
-        if (hasError || account.error.isNotBlank()) {
+        // Stale / fetch error / account error badge dot (#FF4500).
+        if (hasError || account.stale || account.error.isNotBlank()) {
             val dotStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 style = Paint.Style.STROKE
                 strokeWidth = 1.5f
