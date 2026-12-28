@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
 
-const folder = 'dist/android';
+const folder = 'portal/android';
 const feed = join(folder, 'latest.json');
 const packageName = 'com.mmwx.probe.widget';
 const certificate = 'c551dc9f490713cbe207b01a75ffa5c6afb39f2a1cf84d504b83bb565204b5a4';

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { buildSync } from "esbuild";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -7,7 +8,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 
-// 1. 静态检查首页 Hallmark Floor 与六服务结构，以及 /quota 页面不读 URL token。
+// 1. 静态检查首页三服务结构、Android 下载和 /quota 页面不读 URL token。
 const portalHtml = readFileSync("portal/index.html", "utf8");
 const portalCss = readFileSync("portal/styles.css", "utf8");
 assert.ok(portalCss.startsWith("/* BUILT BY HALLMARK"), "Hallmark stamp required on line 1");
@@ -46,6 +47,18 @@ assert.deepEqual([...serviceSettings.matchAll(/<a href="([^"]+)">([^<]+)<\/a>/g)
 ]);
 assert.doesNotMatch(portalHtml, /ora-mobile|papers|monitor\.zsh-web\.uk/);
 assert.doesNotMatch(portalHtml, /mmwx|mmw\.zsh-web\.uk|magpie/i);
+
+const release = JSON.parse(readFileSync("portal/android/latest.json", "utf8"));
+const apkPath = `/android/zsh-${release.versionCode}.apk`;
+const apk = readFileSync(`portal${apkPath}`);
+assert.equal(release.packageName, "com.mmwx.probe.widget");
+assert.equal(release.url, `https://zsh-web.uk${apkPath}`);
+assert.equal(release.size, apk.length);
+assert.equal(release.sha256, createHash("sha256").update(apk).digest("hex"));
+const downloads = readFileSync("portal/scriptable/index.html", "utf8");
+assert.ok(downloads.includes(`href="${apkPath}"`));
+assert.ok(downloads.includes('href="/android/zsh-27.apk"'));
+assert.ok(readFileSync("portal/android/zsh-27.apk").length > 0);
 
 const quotaHtml = readFileSync("quota/index.html", "utf8");
 const quotaJs = readFileSync("quota/app.js", "utf8");

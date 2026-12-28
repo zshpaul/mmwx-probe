@@ -1,4 +1,4 @@
-import { copyFile, mkdir } from "node:fs/promises";
+import { copyFile, cp, mkdir } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
 const root = resolve(new URL("..", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1"));
@@ -14,6 +14,7 @@ await Promise.all([
   copyAsset("portal/index.html", "dist/index.html"),
   copyAsset("portal/styles.css", "dist/styles.css"),
   copyAsset("portal/portal-loading.js", "dist/portal-loading.js"),
+  cp(resolve(root, "portal/android"), resolve(root, "dist/android"), { recursive: true }),
   ...["index.html", "mmwx-probe-quota.js", "mmwx-probe-probe.js", "mmwx-probe-wallos.js"].map(file => copyAsset(`portal/scriptable/${file}`, `dist/scriptable/${file}`)),
   copyAsset("public/favicon.svg", "dist/favicon.svg"),
   ...["portal.webmanifest", "portal-z-favicon.svg", "portal-z-180.png", "portal-z-192.png", "portal-z-512.png"]

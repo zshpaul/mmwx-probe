@@ -85,20 +85,20 @@ gradle assembleDebug
 
 周期为 15/30/60 分钟，由系统调度，可能受省电影响。手动刷新才发送 `refresh=1`。只用 HTTPS Bearer 请求，禁止重定向，不持久化额度响应。401/403 清除对应失效令牌并提示重新配置。普通账号显示 5h、7d，FlyAPI 显示 1d、7d。
 
-### v4 覆盖升级与发布
+### 覆盖升级与发布
 
-v4 (`0.4.0`) 包名仍为 `com.mmwx.probe.widget`。旧包首次需手动下载 `https://zsh-web.uk/android/zsh-4.apk` 并由系统确认安装。以后使用「齿轮 → 检查应用更新」；仅在用户点选后检查固定 `https://zsh-web.uk/android/latest.json`，下载前再次确认。拒绝重定向；版本必须严格递增且归档包名、签名、长度和 SHA-256 匹配。系统可能要求为本应用允许安装，取消不影响现有版本。网页无原生安装接口。`ACTION_MY_PACKAGE_REPLACED` 刷新已有小组件。
+包名为 `com.mmwx.probe.widget`。可从 `https://zsh-web.uk/scriptable/#updates` 下载 APK 并由系统确认安装。应用内「齿轮 → 检查应用更新」会读取 `https://zsh-web.uk/android/latest.json`，下载前再次确认。更新器拒绝重定向并验证版本递增、归档包名、签名、长度和 SHA-256。系统可能要求允许此应用安装更新。`ACTION_MY_PACKAGE_REPLACED` 刷新已有小组件。
 
 在**保有原签名**的构建机上从仓库根运行（JDK 17、`JAVA_HOME`、`ANDROID_HOME`、SDK 35）。`legacyUpgrade` 仅供原调试证书已安装群体使用，release 本身不可调试。证书不要入库，换证书不能直接覆盖安装。
 
 ```sh
-gradle -p android-widget --no-daemon -PlegacyUpgrade=true testDebugUnitTest testReleaseUnitTest assembleRelease
-npm run build
+gradle -p android-widget --no-daemon -PlegacyUpgrade=true testDebugUnitTest testReleaseUnitTest lintRelease assembleRelease
 npm run stage:android
 node scripts/android-release.mjs
+npm run build
 ```
 
-发布前比对线上最新清单。每次原生更新递增 `versionCode`，不得复用已发布的版本 URL。脚本验签并生成 `dist/android/`，单文件上限 25 MiB。`npm run deploy` 会校验已暂存的清单与包，网页构建不清理这个目录。在干净环境先恢复已核验的原始发布文件（含仍需保留的旧版本），不要重编同版本替换线上字节。正式发布后比对 HTTPS 下载文件摘要，清单应为 `no-store`，APK 为 `immutable`。
+发布前比对线上清单并递增 `versionCode`。暂存脚本验签后将 APK 和清单写入 `portal/android/`，单文件上限 25 MiB。提交新包和清单时保留原有回退包。网页构建从仓库将这些文件复制到 `dist/android/`，Cloudflare 自动构建也使用这套发布文件。每个版本 URL 对应固定 APK 字节。正式发布后比对 HTTPS 下载文件摘要，清单应为 `no-store`，APK 为 `immutable`。
 
 ## 当前验证状态与限制
 
