@@ -21,6 +21,7 @@ import androidx.core.content.ContextCompat
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.mmwx.probe.widget.R
 import com.mmwx.probe.widget.data.AppHome
+import com.mmwx.probe.widget.data.ServiceCredentials
 import com.mmwx.probe.widget.data.QuotaConfigStore
 import com.mmwx.probe.widget.data.WebNavigationPolicy
 import com.mmwx.probe.widget.data.WidgetConfigStore
@@ -105,9 +106,6 @@ internal class ServiceSettings(
         action("额度") { activity.startActivity(Intent(activity, QuotaConfigureActivity::class.java)) }
         action("Probe") { activity.startActivity(Intent(activity, WidgetConfigureActivity::class.java)) }
         action("Wallos") { showWallos() }
-        action("ORA 移动工作台") { basicSettings("ORA 移动工作台", "https://ora-mobile.zsh-web.uk") }
-        action("Papers") { basicSettings("Papers", "https://papers.zsh-web.uk") }
-        action("研究工作台") { basicSettings("研究工作台", "https://monitor.zsh-web.uk:8443") }
         group("桌面组件")
         action("桌面组件") { showWidgets() }
         action("iPhone 小组件") { open("https://zsh-web.uk/scriptable/") }
@@ -117,8 +115,6 @@ internal class ServiceSettings(
                 "额度：App 内读取，令牌在额度组件默认配置中设置。\n" +
                 "Probe：App 内使用现有 Passkey 登录，组件令牌独立。\n" +
                 "Wallos：网页账号与组件数据密钥分开保存，网页登录由原站表单处理。\n" +
-                "ORA：App 内打开 Access 登录，身份提供商兼容性和工作台连接待真机确认。\n" +
-                "Papers、研究工作台：原生保存 Basic 凭据；认证、会话及 PDF 待真机确认。\n" +
                 "Wallos 登录、注销与会话保留仍待真机确认。"
             ).setPositiveButton("关闭", null).show()
         }
@@ -140,7 +136,7 @@ internal class ServiceSettings(
 
     fun showWallos() {
         val origin = WallosWidgetProvider.HOME.trimEnd('/')
-        val vault = com.mmwx.probe.widget.data.ServiceCredentials(activity)
+        val vault = ServiceCredentials(activity)
         val saved = vault.read(origin)
         val key = WallosConfigStore(activity, AppWidgetManager.INVALID_APPWIDGET_ID)
         val actions = mutableListOf<Pair<String, () -> Unit>>()
@@ -158,27 +154,7 @@ internal class ServiceSettings(
         dialogBuilder().setTitle("Wallos").setItems(actions.map { it.first }.toTypedArray()) { _, i -> actions[i].second() }.show()
     }
 
-    private fun basicSettings(name: String, origin: String) {
-        val vault = com.mmwx.probe.widget.data.ServiceCredentials(activity)
-        val saved = vault.read(origin)
-        val interactive = origin == "https://ora-mobile.zsh-web.uk"
-        if (saved == null) {
-            editBasic(name, origin, vault, null)
-            return
-        }
-        val dialog = dialogBuilder().setTitle(name)
-            .setMessage(if (interactive) "已加密保存，Access 仍需在页面中完成登录" else "已保存登录信息，打开入口时验证")
-            .setPositiveButton("打开入口") { _, _ -> openService("$origin/") }
-            .setNeutralButton("编辑") { _, _ -> editBasic(name, origin, vault, saved) }
-        dialog.setNegativeButton("清除") { _, _ ->
-            vault.clear(origin)
-            if (!interactive) android.webkit.WebViewDatabase.getInstance(activity).clearHttpAuthUsernamePassword()
-            show()
-        }
-        dialog.show()
-    }
-
-    private fun editBasic(name: String, origin: String, vault: com.mmwx.probe.widget.data.ServiceCredentials, saved: Pair<String, String>?, afterSave: () -> Unit = { basicSettings(name, origin) }) {
+    private fun editBasic(name: String, origin: String, vault: ServiceCredentials, saved: Pair<String, String>?, afterSave: () -> Unit) {
         val fields = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(24), 0, dp(24), 0) }
         val user = EditText(activity).apply { hint = "账号"; setText(saved?.first); isSaveEnabled = false }
         val password = EditText(activity).apply {

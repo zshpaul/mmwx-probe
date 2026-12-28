@@ -180,8 +180,11 @@ assert.match(settings, /editBasic\("Wallos", origin, vault, saved, ::showWallos\
 const wallosConfig = kotlin('ui/WallosConfigureActivity');
 assert.match(wallosConfig, /if \(!editingDefault\)[\s\S]*?else openWallosSettings\(\)[\s\S]*?return\s*}\s*val input = EditText/);
 assert.match(kotlin('data/WallosConfigStore'), /effectiveCredential[^\n]+credential \?:/);
-assert.match(settings, /basicSettings\("Papers"/);
-assert.match(kotlin('ui/MainWebActivity'), /WebNavigationPolicy.basicOrigin\(authPage, host, realm\)/);
+const mainActivity = kotlin('ui/MainWebActivity');
+assert.deepEqual([...mainActivity.matchAll(/Entry\("([^"]+)", R\.drawable\.ic_service_/g)].map(match => match[1]), ["额度", "Probe", "Wallos"]);
+const serviceSettings = settings.split('group("服务入口")')[1].split('group("桌面组件")')[0];
+assert.deepEqual([...serviceSettings.matchAll(/action\("([^"]+)"\)/g)].map(match => match[1]), ["额度", "Probe", "Wallos"]);
+assert.doesNotMatch(mainActivity + settings, /ora-mobile|papers\.zsh-web\.uk|monitor\.zsh-web\.uk/);
 assert.match(kotlin('data/ServiceCredentials'), /AES\/GCM\/NoPadding/);
 assert.match(settings, /requestPinAppWidget/);
 for (const provider of ["QuotaWidgetProvider", "CfmonitorWidgetProvider", "WallosWidgetProvider"]) {

@@ -36,13 +36,15 @@ assert.deepEqual(services.map(html => [
 ]), [
   ["额度", "/quota/"],
   ["Probe", "/probe/"],
-  ["Wallos", "/wallos/"],
-  ["ORA 移动工作台", "https://ora-mobile.zsh-web.uk/"],
-  ["Papers", "https://papers.zsh-web.uk/"],
-  ["研究工作台", "https://monitor.zsh-web.uk:8443/"],
+  ["Wallos", "https://wallos.zsh-web.uk/"],
 ]);
-assert.match(services.at(-1), /monitor[.]zsh-web[.]uk:8443/);
-assert.doesNotMatch(services.at(-1), /aria-disabled="true"/);
+const serviceSettings = portalHtml.match(/<section><h2>服务入口<\/h2>(.*?)<\/section>/s)?.[1];
+assert.deepEqual([...serviceSettings.matchAll(/<a href="([^"]+)">([^<]+)<\/a>/g)].map(match => match.slice(1)), [
+  ["/quota/#settings", "额度"],
+  ["/probe/login", "Probe Passkey"],
+  ["https://wallos.zsh-web.uk/login.php", "Wallos 登录"],
+]);
+assert.doesNotMatch(portalHtml, /ora-mobile|papers|monitor\.zsh-web\.uk/);
 assert.doesNotMatch(portalHtml, /mmwx|mmw\.zsh-web\.uk|magpie/i);
 
 const quotaHtml = readFileSync("quota/index.html", "utf8");
@@ -160,27 +162,31 @@ try {
   assert.equal(wallosFrame.status, 200);
   assert.match(await wallosFrame.text(), /<iframe .*src="https:\/\/wallos\.zsh-web\.uk\/"/);
   fakeEnv.PREVIEW_PRIVATE_ENTRIES = "1";
-  // The portal can navigate, but must never return either private app's data.
-  for (const name of ["papers", "wallos"]) {
+  for (const path of ["/papers", "/papers/", "/papers/login"]) {
+    const request = new Request("https://zsh-web.uk" + path);
+    assert.equal((await handleFetch(request, { ...fakeEnv, PREVIEW_WALLOS_FRAME: "1" })).status, 404);
+  }
+  // The portal can navigate to Wallos without returning private app data.
+  {
     for (const method of ["GET", "HEAD"]) {
       for (const slash of ["", "/"]) {
-        const res = await handleFetch(new Request(`https://zsh-web.uk/${name}${slash}?next=evil&token=test#private`, {
+        const res = await handleFetch(new Request(`https://zsh-web.uk/wallos${slash}?next=evil&token=test#private`, {
           method, headers: { "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document", Cookie: "dummy=1", Authorization: "Basic dummy" },
         }), fakeEnv);
         assert.equal(res.status, 303);
-        assert.equal(res.headers.get("Location"), `https://${name}.zsh-web.uk/#`);
+        assert.equal(res.headers.get("Location"), `https://wallos.zsh-web.uk/#`);
         assert.equal(res.headers.get("Referrer-Policy"), "no-referrer");
         assert.equal(res.headers.get("Set-Cookie"), null);
         assert.equal(res.body, null);
       }
     }
-    const entry = `https://zsh-web.uk/${name}/`;
+    const entry = `https://zsh-web.uk/wallos/`;
     for (const [url, options, expected] of [
       [entry, { method: "POST" }, 405],
       [entry, { headers: { "Sec-Fetch-Dest": "iframe" } }, 403],
       [entry, { headers: { "Sec-Fetch-Mode": "cors" } }, 403],
       [entry + "api/session", {}, 404],
-      [`https://probe.zsh-web.uk/${name}/`, {}, 404],
+      [`https://probe.zsh-web.uk/wallos/`, {}, 404],
     ]) assert.equal((await handleFetch(new Request(url, options), fakeEnv)).status, expected);
   }
   assert.deepEqual(assetHits, ["/index.html"]);

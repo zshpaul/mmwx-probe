@@ -206,10 +206,9 @@ export async function handleFetch(request: Request, env: Env): Promise<Response>
   const frame = env.PREVIEW_WALLOS_FRAME === "1" ? serviceFrame(request) : undefined;
   if (frame) return frame;
 
-  // Keep privileged documents on separate origins. Never fetch upstream here.
+  // Keep Wallos on its own origin.
   if (env.PREVIEW_PRIVATE_ENTRIES === "1" && incoming.origin === "https://zsh-web.uk") {
-    const entry = /^\/(wallos|papers)\/?$/.exec(incoming.pathname);
-    if (entry) {
+    if (/^\/wallos\/?$/.test(incoming.pathname)) {
       if (request.method !== "GET" && request.method !== "HEAD") {
         return new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } });
       }
@@ -222,7 +221,7 @@ export async function handleFetch(request: Request, env: Env): Promise<Response>
         status: 303,
         headers: {
           // An explicit empty fragment prevents inheritance of a caller's fragment.
-          Location: `https://${entry[1]}.zsh-web.uk/#`,
+          Location: "https://wallos.zsh-web.uk/#",
           "Referrer-Policy": "no-referrer",
           "Cache-Control": "no-store",
           "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",

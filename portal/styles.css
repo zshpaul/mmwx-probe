@@ -1,4 +1,4 @@
-/* BUILT BY HALLMARK | custom app screen | six service glyphs */
+/* BUILT BY HALLMARK | custom app screen | three service glyphs */
 /* Keep the glyphs large enough to distinguish at a glance. */
 /* Indigo + mint Z palette, shared with the Android shell (res/values/colors.xml z_*). */
 :root {
@@ -75,7 +75,7 @@ summary svg { width: 25px; height: 25px; transition: transform .25s ease; }
 
 @media (max-width: 640px) {
   :root { --pad: 16px; }
-  main { grid-template-columns: repeat(2,minmax(0,1fr)); padding-block: 76px 28px; gap: 12px; }
+  main { padding-block: 76px 28px; gap: 12px; }
   .service-panel { min-height: 136px; gap: 12px; border-radius: 19px; }
   .service-panel::after { inset-block-end: 10px; }
   .symbol { width: 62px; height: 62px; border-radius: 20px; }
@@ -126,15 +126,9 @@ summary svg { width: 25px; height: 25px; transition: transform .25s ease; }
 .service-quota { --badge: #E0F4EE; --ink-service: #126B59; }
 .service-probe { --badge: #E7EAFF; --ink-service: #443D99; }
 .service-wallos { --badge: #FFF0DA; --ink-service: #835318; }
-.service-ora { --badge: #E7EDFF; --ink-service: #2D54A0; }
-.service-papers { --badge: #F3E9FF; --ink-service: #6D4092; }
-.service-research { --badge: #E0F3F4; --ink-service: #16616C; }
 
 @media (prefers-color-scheme: dark) {
 .service-quota { --badge: #193C36; --ink-service: #96E7D1; }
 .service-probe { --badge: #302B58; --ink-service: #BCBBFF; }
 .service-wallos { --badge: #473522; --ink-service: #FFD091; }
-.service-ora { --badge: #243657; --ink-service: #9FC4FF; }
-.service-papers { --badge: #392B51; --ink-service: #D9B9FF; }
-.service-research { --badge: #204044; --ink-service: #98E1E7; }
 }

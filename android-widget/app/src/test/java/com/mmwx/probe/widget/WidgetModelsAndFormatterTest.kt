@@ -147,11 +147,13 @@ class WidgetModelsAndFormatterTest {
         assertTrue(WebNavigationPolicy.isAllowedAppUrl("http://10.0.2.2:8787"))
         assertFalse(WebNavigationPolicy.isAllowedAppUrl("http://probe.example.com"))
         assertFalse(WebNavigationPolicy.isAllowedAppUrl("file:///etc/passwd"))
-        assertEquals("https://monitor.zsh-web.uk:8443", WebNavigationPolicy.basicOrigin(
-            "https://monitor.zsh-web.uk:8443/", "monitor.zsh-web.uk", "Private Monitor"))
-        assertNull(WebNavigationPolicy.basicOrigin("https://monitor.zsh-web.uk/", "monitor.zsh-web.uk", "Private Monitor"))
-        assertNull(WebNavigationPolicy.basicOrigin("https://papers.zsh-web.uk/", "untrusted.test", "Private Research Library"))
         assertFalse(WebNavigationPolicy.isAllowedAppUrl("javascript:alert(1)"))
+        for (url in listOf("https://zsh-web.uk/quota/", "https://probe.zsh-web.uk/", "https://wallos.zsh-web.uk/")) {
+            assertEquals(NavigationDecision.ALLOW_IN_WEBVIEW, WebNavigationPolicy.decideNavigation("https://zsh-web.uk", url))
+        }
+        for (url in listOf("https://ora-mobile.zsh-web.uk/", "https://papers.zsh-web.uk/", "https://monitor.zsh-web.uk:8443/")) {
+            assertEquals(NavigationDecision.OPEN_EXTERNAL_BROWSER, WebNavigationPolicy.decideNavigation("https://zsh-web.uk", url))
+        }
 
         assertEquals(
             NavigationDecision.ALLOW_IN_WEBVIEW,

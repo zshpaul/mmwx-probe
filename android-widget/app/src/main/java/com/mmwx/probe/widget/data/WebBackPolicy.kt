@@ -14,20 +14,19 @@ internal object WebBackPolicy {
         if (uri.scheme != "https" || uri.rawUserInfo != null) return null
         if (authority == "zsh-web.uk") return when (val section = uri.path.orEmpty().split('/').getOrNull(1)) {
             "wallos" -> "wallos.zsh-web.uk"
-            "papers" -> "papers.zsh-web.uk"
             "quota", "probe" -> section
             else -> authority
         }
         return when (authority) {
             "probe.zsh-web.uk" -> "probe"
-            "zsh-web.cloudflareaccess.com", "mmw.zsh-web.uk" -> null
+            "mmw.zsh-web.uk" -> null
             else -> authority
         }
     }
 
     private fun isAuth(uri: URI): Boolean {
         val path = uri.path.orEmpty().trimEnd('/').lowercase()
-        return path == "/_papers/session" || path.startsWith("/cdn-cgi/access/") ||
+        return path.startsWith("/cdn-cgi/access/") ||
             path.substringAfterLast('/') in setOf("login", "login.php", "logout", "logout.php", "totp.php") ||
             uri.rawFragment?.contains("mmwx_token=") == true
     }

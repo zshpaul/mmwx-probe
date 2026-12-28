@@ -111,15 +111,12 @@ node scripts/android-release.mjs
   - Android 真机或模拟器桌面添加小组件、缩放布局、至少 5 行节点滚动展示、定时唤醒与点击跳转 PWA 实测及截图。
 
 
-## v12 in-app sign-in
+## In-app sign-in
 
 | Service | Implemented | Device acceptance or current limitation |
 | --- | --- | --- |
 | Quota | In-app reader and native Bearer request using the existing quota default. | Verify access with the actual quota credential. |
 | Probe | In-app navigation to the existing Passkey flow. Widget token stays separate. | Verify Passkey on the device and configured server. |
 | Wallos | Original site and login form in WebView. API key is configured separately. | No native password saving or autofill for the original form. Verify login, cookies, and logout. |
-| ORA | In-app navigation to ORA and the configured Access origin. | Verify identity-provider compatibility and WebSocket connection/reconnect. |
-| Papers | Native Keystore-backed Basic credential settings and a scoped WebView challenge handler. | Verify login, session and opening/downloading a real PDF. |
-| Research workspace | Native Keystore-backed Basic credential settings and a scoped WebView challenge handler on port 8443. | Verify login and session on the device. |
 
 The APK preserves the package, signing certificate, existing preferences and WebView profile. Server expiry and revocation still apply. The two-phase credential instrumentation test must be run on a disposable device before and after a same-signature APK replacement; it does not log credential values. The Android test APK has been built, but the device test has not yet run.

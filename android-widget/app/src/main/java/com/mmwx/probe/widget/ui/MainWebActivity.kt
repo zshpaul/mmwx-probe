@@ -58,12 +58,9 @@ class MainWebActivity : AppCompatActivity() {
 
     private data class Entry(val name: String, val logo: Int, val badge: Int, val url: String, val subtitle: String)
     private val services = listOf(
-        Entry("额度监测", R.drawable.ic_service_quota, R.color.service_quota_badge, "https://zsh-web.uk/quota/", "额度与用量"),
+        Entry("额度", R.drawable.ic_service_quota, R.color.service_quota_badge, "https://zsh-web.uk/quota/", "额度与用量"),
         Entry("Probe", R.drawable.ic_service_probe, R.color.service_probe_badge, "https://zsh-web.uk/probe/", "节点与链路"),
         Entry("Wallos", R.drawable.ic_service_wallos, R.color.service_wallos_badge, "https://wallos.zsh-web.uk/", "近期续费"),
-        Entry("ORA 移动工作台", R.drawable.ic_service_ora, R.color.service_ora_badge, "https://ora-mobile.zsh-web.uk/", "云端终端"),
-        Entry("Papers", R.drawable.ic_service_papers, R.color.service_papers_badge, "https://papers.zsh-web.uk/", "文献阅读"),
-        Entry("研究工作台", R.drawable.ic_service_research, R.color.service_research_badge, "https://monitor.zsh-web.uk:8443/", "研究空间"),
     )
     private lateinit var nativeHome: android.widget.LinearLayout
     private var atHome = false
@@ -75,8 +72,6 @@ class MainWebActivity : AppCompatActivity() {
     private var webView: WebView? = null
     private var activeBaseUrl: String = ""
     private var backFrom: String? = null
-    private var authPage: String? = null
-    private var attemptedBasic = false
 
     private var quotaView = false
     private val configureQuota = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { result ->
@@ -238,10 +233,6 @@ class MainWebActivity : AppCompatActivity() {
 
                 override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
                     beginLoading(view)
-                    if (authPage != url) {
-                        authPage = url
-                        attemptedBasic = false
-                    }
                 }
 
                 override fun onPageCommitVisible(view: WebView, url: String) {
@@ -249,18 +240,6 @@ class MainWebActivity : AppCompatActivity() {
                     val previous = backFrom
                     backFrom = null
                     if (previous != null && previous == url) goHome()
-                }
-
-                override fun onReceivedHttpAuthRequest(view: WebView, authHandler: android.webkit.HttpAuthHandler, host: String, realm: String) {
-                    val origin = WebNavigationPolicy.basicOrigin(authPage, host, realm)
-                    val saved = origin?.let { com.mmwx.probe.widget.data.ServiceCredentials(this@MainWebActivity).read(it) }
-                    if (saved == null || attemptedBasic) {
-                        authHandler.cancel()
-                        showSetupPanel("请在服务设置中检查账号和密码")
-                    } else {
-                        attemptedBasic = true
-                        authHandler.proceed(saved.first, saved.second)
-                    }
                 }
 
                 override fun onReceivedSslError(
@@ -348,7 +327,6 @@ class MainWebActivity : AppCompatActivity() {
         // Best-effort TLS warmup only. No HTTP request, cookies or credentials.
         val destinations = listOf(
             "zsh-web.uk" to 443, "probe.zsh-web.uk" to 443, "wallos.zsh-web.uk" to 443,
-            "ora-mobile.zsh-web.uk" to 443, "papers.zsh-web.uk" to 443, "monitor.zsh-web.uk" to 8443,
         )
         val pool = java.util.concurrent.Executors.newFixedThreadPool(2)
         for ((host, port) in destinations) pool.execute {
@@ -372,8 +350,6 @@ class MainWebActivity : AppCompatActivity() {
         val wv = ensureWebView() ?: return
         hideSetupPanel()
         updateNavigation(url)
-        authPage = url
-        attemptedBasic = false
         beginLoading(wv)
         wv.loadUrl(url)
     }
@@ -424,43 +400,41 @@ class MainWebActivity : AppCompatActivity() {
 
     private fun buildHome() {
         fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
-        for (entries in services.chunked(2)) {
-            val row = android.widget.LinearLayout(this)
-            for (entry in entries) {
-                val card = android.widget.LinearLayout(this).apply {
-                    orientation = android.widget.LinearLayout.VERTICAL
-                    gravity = android.view.Gravity.CENTER
-                    setPadding(dp(6), dp(10), dp(6), dp(10))
-                    setBackgroundResource(R.drawable.bg_portal_service)
-                    elevation = dp(1).toFloat()
-                    isFocusable = true
-                    setOnClickListener { openService(entry.url) }
-                }
-                card.addView(android.widget.ImageView(this).apply {
-                    setImageResource(entry.logo)
-                    background = badgeBackground(entry.badge)
-                    setPadding(dp(10), dp(10), dp(10), dp(10))
-                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                }, android.widget.LinearLayout.LayoutParams(dp(48), dp(48)))
-                card.addView(TextView(this).apply {
-                    text = entry.name
-                    textSize = 14f
-                    typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
-                    setTextColor(getColor(R.color.web_label))
-                    gravity = android.view.Gravity.CENTER
-                }, android.widget.LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
-                card.addView(TextView(this).apply {
-                    text = entry.subtitle
-                    textSize = 11f
-                    setTextColor(getColor(R.color.service_subtitle))
-                    gravity = android.view.Gravity.CENTER
-                }, android.widget.LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(2) })
-                row.addView(card, android.widget.LinearLayout.LayoutParams(0, dp(126), 1f).apply {
-                    setMargins(dp(5), dp(5), dp(5), dp(5))
-                })
+        val row = android.widget.LinearLayout(this)
+        for (entry in services) {
+            val card = android.widget.LinearLayout(this).apply {
+                orientation = android.widget.LinearLayout.VERTICAL
+                gravity = android.view.Gravity.CENTER
+                setPadding(dp(6), dp(10), dp(6), dp(10))
+                setBackgroundResource(R.drawable.bg_portal_service)
+                elevation = dp(1).toFloat()
+                isFocusable = true
+                setOnClickListener { openService(entry.url) }
             }
-            nativeHome.addView(row, android.widget.LinearLayout.LayoutParams(-1, -2))
+            card.addView(android.widget.ImageView(this).apply {
+                setImageResource(entry.logo)
+                background = badgeBackground(entry.badge)
+                setPadding(dp(10), dp(10), dp(10), dp(10))
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }, android.widget.LinearLayout.LayoutParams(dp(48), dp(48)))
+            card.addView(TextView(this).apply {
+                text = entry.name
+                textSize = 14f
+                typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+                setTextColor(getColor(R.color.web_label))
+                gravity = android.view.Gravity.CENTER
+            }, android.widget.LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+            card.addView(TextView(this).apply {
+                text = entry.subtitle
+                textSize = 11f
+                setTextColor(getColor(R.color.service_subtitle))
+                gravity = android.view.Gravity.CENTER
+            }, android.widget.LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(2) })
+            row.addView(card, android.widget.LinearLayout.LayoutParams(0, dp(126), 1f).apply {
+                setMargins(dp(5), dp(5), dp(5), dp(5))
+            })
         }
+        nativeHome.addView(row, android.widget.LinearLayout.LayoutParams(-1, -2))
     }
 
     private fun hideNativeHome() {
@@ -492,8 +466,6 @@ class MainWebActivity : AppCompatActivity() {
         hideSetupPanel()
         webView = view
         quotaView = quota
-        authPage = view.url
-        attemptedBasic = false
         webContainer.addView(view, FrameLayout.LayoutParams(-1, -1))
         view.onResume()
         return true

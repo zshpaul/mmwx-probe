@@ -13,21 +13,8 @@ object WebNavigationPolicy {
 
     private val internalOrigins = listOf(
         "https://zsh-web.uk", "https://probe.zsh-web.uk", "https://mmw.zsh-web.uk",
-        "https://wallos.zsh-web.uk", "https://papers.zsh-web.uk", "https://monitor.zsh-web.uk:8443",
-        "https://ora-mobile.zsh-web.uk", "https://zsh-web.cloudflareaccess.com",
+        "https://wallos.zsh-web.uk",
     ).map(::URI)
-
-    fun basicOrigin(url: String?, challengeHost: String, realm: String): String? {
-        val expected = when (realm) {
-            "Private Research Library" -> "https://papers.zsh-web.uk"
-            "Private Monitor" -> "https://monitor.zsh-web.uk:8443"
-            else -> return null
-        }
-        val origin = URI(expected)
-        val actual = url?.let(::parseUri) ?: return null
-        return expected.takeIf { actual.rawUserInfo == null && isSameOrigin(origin, actual) &&
-            (challengeHost.equals(origin.host, true) || challengeHost.equals(origin.rawAuthority, true)) }
-    }
 
     fun isAllowedAppUrl(rawUrl: String): Boolean {
         val uri = parseUri(rawUrl) ?: return false

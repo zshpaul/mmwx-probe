@@ -19,7 +19,7 @@ class CredentialUpgradeInstrumentation : Instrumentation() {
     override fun onStart() {
         val outcome = runCatching {
             val vault = ServiceCredentials(targetContext)
-            val origins = listOf("quota", "probe", "wallos", "ora", "papers", "research")
+            val origins = listOf("quota", "probe", "wallos")
                 .map { "https://$it.upgrade-fixture.invalid" }
             val phase = arguments.getString("phase")
             check(phase == "seed" || phase == "verify")
