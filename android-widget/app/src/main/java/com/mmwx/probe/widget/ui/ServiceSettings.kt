@@ -108,7 +108,6 @@ internal class ServiceSettings(
         action("Wallos") { showWallos() }
         group("桌面组件")
         action("桌面组件") { showWidgets() }
-        action("iPhone 小组件") { open("https://zsh-web.uk/scriptable/") }
         group("应用")
         action("登录支持与验收状态") {
             dialogBuilder().setTitle("登录支持与验收状态").setMessage(
@@ -299,9 +298,5 @@ internal class ServiceSettings(
             }
         }
         dialog.show()
-    }
-
-    private fun open(url: String) {
-        activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
     }
 }

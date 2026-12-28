@@ -87,7 +87,7 @@ gradle assembleDebug
 
 ### 覆盖升级与发布
 
-包名为 `com.mmwx.probe.widget`。可从 `https://zsh-web.uk/scriptable/#updates` 下载 APK 并由系统确认安装。应用内「齿轮 → 检查应用更新」会读取 `https://zsh-web.uk/android/latest.json`，下载前再次确认。更新器拒绝重定向并验证版本递增、归档包名、签名、长度和 SHA-256。系统可能要求允许此应用安装更新。`ACTION_MY_PACKAGE_REPLACED` 刷新已有小组件。
+包名为 `com.mmwx.probe.widget`。可从 `https://zsh-web.uk/android-guide/#updates` 下载 APK 并由系统确认安装。应用内「齿轮 → 检查应用更新」会读取 `https://zsh-web.uk/android/latest.json`，下载前再次确认。更新器拒绝重定向并验证版本递增、归档包名、签名、长度和 SHA-256。系统可能要求允许此应用安装更新。`ACTION_MY_PACKAGE_REPLACED` 刷新已有小组件。
 
 在**保有原签名**的构建机上从仓库根运行（JDK 17、`JAVA_HOME`、`ANDROID_HOME`、SDK 35）。`legacyUpgrade` 仅供原调试证书已安装群体使用，release 本身不可调试。证书不要入库，换证书不能直接覆盖安装。
 

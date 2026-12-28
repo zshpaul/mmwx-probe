@@ -185,6 +185,8 @@ assert.deepEqual([...mainActivity.matchAll(/Entry\("([^"]+)", R\.drawable\.ic_se
 const serviceSettings = settings.split('group("服务入口")')[1].split('group("桌面组件")')[0];
 assert.deepEqual([...serviceSettings.matchAll(/action\("([^"]+)"\)/g)].map(match => match[1]), ["额度", "Probe", "Wallos"]);
 assert.doesNotMatch(mainActivity + settings, /ora-mobile|papers\.zsh-web\.uk|monitor\.zsh-web\.uk/);
+assert.doesNotMatch(settings, /iPhone 小组件|scriptable/i);
+assert.match(settings, /action\("桌面组件"\) \{ showWidgets\(\) \}/);
 assert.match(kotlin('data/ServiceCredentials'), /AES\/GCM\/NoPadding/);
 assert.match(settings, /requestPinAppWidget/);
 for (const provider of ["QuotaWidgetProvider", "CfmonitorWidgetProvider", "WallosWidgetProvider"]) {

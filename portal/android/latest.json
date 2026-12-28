@@ -1,8 +1,8 @@
 {
   "packageName": "com.mmwx.probe.widget",
-  "versionCode": 28,
-  "versionName": "0.28.0",
-  "url": "https://zsh-web.uk/android/zsh-28.apk",
-  "sha256": "a99bb8d2927a682345e6f9c959c7226346ac8c6a8ebef16c844ec27161507b03",
-  "size": 5310384
+  "versionCode": 29,
+  "versionName": "0.29.0",
+  "url": "https://zsh-web.uk/android/zsh-29.apk",
+  "sha256": "05be7350446656fb2fda895cf169e28e7dfa53dcab78d6a27ab8aee9105b333e",
+  "size": 5309916
 }

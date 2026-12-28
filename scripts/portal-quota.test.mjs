@@ -47,6 +47,11 @@ assert.deepEqual([...serviceSettings.matchAll(/<a href="([^"]+)">([^<]+)<\/a>/g)
 ]);
 assert.doesNotMatch(portalHtml, /ora-mobile|papers|monitor\.zsh-web\.uk/);
 assert.doesNotMatch(portalHtml, /mmwx|mmw\.zsh-web\.uk|magpie/i);
+assert.doesNotMatch(portalHtml, /iPhone 小组件/i);
+assert.ok(!portalHtml.includes("/scriptable/"));
+for (const section of ["android", "home", "updates"]) {
+  assert.ok(portalHtml.includes(`href="/android-guide/#${section}"`));
+}
 
 const release = JSON.parse(readFileSync("portal/android/latest.json", "utf8"));
 const apkPath = `/android/zsh-${release.versionCode}.apk`;
@@ -55,10 +60,16 @@ assert.equal(release.packageName, "com.mmwx.probe.widget");
 assert.equal(release.url, `https://zsh-web.uk${apkPath}`);
 assert.equal(release.size, apk.length);
 assert.equal(release.sha256, createHash("sha256").update(apk).digest("hex"));
-const downloads = readFileSync("portal/scriptable/index.html", "utf8");
+const downloads = readFileSync("portal/android-guide/index.html", "utf8");
+assert.doesNotMatch(downloads, /iPhone|Scriptable/i);
+for (const section of ["android", "home", "updates"]) {
+  assert.ok(downloads.includes(`id="${section}"`));
+}
 assert.ok(downloads.includes(`href="${apkPath}"`));
-assert.ok(downloads.includes('href="/android/zsh-27.apk"'));
-assert.ok(readFileSync("portal/android/zsh-27.apk").length > 0);
+for (const version of [27, 28]) {
+  assert.ok(downloads.includes(`href="/android/zsh-${version}.apk"`));
+  assert.ok(readFileSync(`portal/android/zsh-${version}.apk`).length > 0);
+}
 
 const quotaHtml = readFileSync("quota/index.html", "utf8");
 const quotaJs = readFileSync("quota/app.js", "utf8");
