@@ -4,6 +4,7 @@
 export interface CfsmEnv extends CfsmTrafficEnv {
   CLIENT_LATENCY_DB?: D1Database;
   CFSM_NODES?: string;
+  COGENT_US_TRAFFIC_RESET_AT?: string;
 }
 type CfsmMetadata = {
   region_country?: string;
@@ -235,7 +236,8 @@ export async function cfsmReport(request: Request, env: CfsmEnv): Promise<Respon
   await env.CLIENT_LATENCY_DB.prepare("INSERT INTO cfsm_samples (node_id, minute, received_ms, metrics) VALUES (?, ?, ?, ?) ON CONFLICT(node_id, minute) DO UPDATE SET received_ms=excluded.received_ms, metrics=excluded.metrics WHERE excluded.received_ms >= cfsm_samples.received_ms")
     .bind(body.id, minute, now, JSON.stringify(stored)).run();
   await updatePingSummaryOnReport(env.CLIENT_LATENCY_DB, body.id, minute, now, stored, initialSummaryRow);
-  await updateTrafficOnReport(env.CLIENT_LATENCY_DB, body.id, stored, now, initialTrafficRow);
+  const firstReset = node.name === "COGENT-US" ? env.COGENT_US_TRAFFIC_RESET_AT : undefined;
+  await updateTrafficOnReport(env.CLIENT_LATENCY_DB, body.id, stored, now, initialTrafficRow, firstReset);
   return response({});
 }
 export function cfsmEnabled(env: CfsmEnv) { return !!env.CLIENT_LATENCY_DB && configFor(env).status === "enabled"; }
@@ -276,9 +278,14 @@ export async function cfsmServerList(env: CfsmEnv): Promise<{ status: number; se
       const metrics = row ? JSON.parse(row.metrics) as Metrics : undefined;
       const summary = summaryById.get(id);
       const traffic = trafficById.get(id);
+      const reset = name === "COGENT-US" ? env.COGENT_US_TRAFFIC_RESET_AT : undefined;
       return {
         ...(row && metrics ? { ...asServer(id, name, row.received_ms, metrics), ping_summary: summary?.received_ms === row.received_ms ? JSON.parse(summary.summary) : undefined } : { cfsm_id: id, name, online: false }),
         ...metadata,
+        ...(validRenewalTime(reset) ? {
+          cfsm_traffic_reset_day: Number(reset.slice(8, 10)),
+          cfsm_traffic_reset_time: reset.slice(11, 19),
+        } : {}),
         ...(traffic ? { cfsm_traffic: traffic } : {}),
       };
     }),

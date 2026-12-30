@@ -224,6 +224,58 @@ async function detectOutOfOrderAnomaly(
   return { status: "recalibrate", reason: "out_of_order_unverifiable" };
 }
 
+// Keep the original local day across short months, using the provider's fixed UTC offset.
+export function monthlyTrafficPeriod(firstReset: string, now: number) {
+  if (!validRenewalTime(firstReset) || now < Date.parse(firstReset)) return;
+  const localAnchor = Date.parse(firstReset.slice(0, 19) + "Z");
+  const offset = localAnchor - Date.parse(firstReset);
+  const localNow = new Date(now + offset);
+  const day = new Date(localAnchor).getUTCDate();
+  const boundary = (month: number) => {
+    const year = localNow.getUTCFullYear();
+    const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+    return Date.UTC(year, month, Math.min(day, lastDay)) + localAnchor % 86_400_000 - offset;
+  };
+  const month = localNow.getUTCMonth();
+  const current = boundary(month);
+  return now < current
+    ? { start: boundary(month - 1), end: current }
+    : { start: current, end: boundary(month + 1) };
+}
+
+function replaceTrafficState(db: D1Database, existing: CfsmTrafficStateRow, state: CfsmTrafficStateRow) {
+  return db.prepare(
+    `UPDATE cfsm_traffic_state SET
+      baseline_revision=?, baseline_used_bytes=?, total_bytes=?, unit_base=?, baseline_at_ms=?, valid_until_ms=?,
+      baseline_rx=?, baseline_tx=?, status=?, reason=?, last_received_ms=?, last_boot_ms=?, last_rx=?, last_tx=?,
+      accumulated_rx=?, accumulated_tx=?, updated_ms=?
+    WHERE node_id=? AND baseline_revision=? AND last_received_ms=? AND updated_ms=? AND status=?`,
+  ).bind(
+    state.baseline_revision,
+    state.baseline_used_bytes,
+    state.total_bytes,
+    state.unit_base,
+    state.baseline_at_ms,
+    state.valid_until_ms,
+    state.baseline_rx,
+    state.baseline_tx,
+    state.status,
+    state.reason,
+    state.last_received_ms,
+    state.last_boot_ms,
+    state.last_rx,
+    state.last_tx,
+    state.accumulated_rx,
+    state.accumulated_tx,
+    state.updated_ms,
+    state.node_id,
+    existing.baseline_revision,
+    existing.last_received_ms,
+    existing.updated_ms,
+    existing.status,
+  ).run();
+}
+
 /** Update `cfsm_traffic_state` for a single report using optimistic CAS on `(baseline_revision, last_received_ms)`. */
 export async function updateTrafficOnReport(
   db: D1Database,
@@ -231,6 +283,7 @@ export async function updateTrafficOnReport(
   metrics: Record<string, unknown>,
   now: number,
   initialRow?: CfsmTrafficStateRow | null,
+  firstReset?: string,
 ): Promise<void> {
   let pendingAnomaly: { status: "recalibrate" | "expired"; reason: string } | undefined;
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -241,7 +294,39 @@ export async function updateTrafficOnReport(
       row = await readTrafficStateRow(db, nodeId);
       if (row === undefined) return;
     }
-    if (!row || row.status !== "active" || now < row.baseline_at_ms) return;
+    if (!row || now < row.baseline_at_ms) return;
+    if (firstReset && now >= row.valid_until_ms && now > row.last_received_ms) {
+      const period = monthlyTrafficPeriod(firstReset, now);
+      if (period && row.valid_until_ms <= period.start) {
+        const rx = parseCounter(metrics.net_rx);
+        const tx = parseCounter(metrics.net_tx);
+        if (rx === undefined || tx === undefined) return;
+
+        // Anchor at the actual sample. Never charge a delta spanning the reset.
+        const result = await replaceTrafficState(db, row, {
+          ...row,
+          baseline_revision: row.baseline_revision + 1,
+          baseline_at_ms: now,
+          valid_until_ms: period.end,
+          baseline_used_bytes: 0,
+          baseline_rx: rx.toString(),
+          baseline_tx: tx.toString(),
+          last_rx: rx.toString(),
+          last_tx: tx.toString(),
+          last_boot_ms: parseBootMs(metrics.boot_time) ?? null,
+          last_received_ms: now,
+          accumulated_rx: 0,
+          accumulated_tx: 0,
+          status: "active",
+          reason: null,
+          updated_ms: now,
+        }) as D1RunResult;
+        if (!result?.meta || result.meta.changes === 1) return;
+        pendingAnomaly = undefined;
+        continue;
+      }
+    }
+    if (row.status !== "active") return;
 
     if (now < row.last_received_ms) {
       const anomaly = pendingAnomaly ?? await detectOutOfOrderAnomaly(db, row, metrics, now);
@@ -547,36 +632,7 @@ export async function handleTrafficBaseline(
   }
 
   const writeResult = existing
-    ? await db.prepare(
-        `UPDATE cfsm_traffic_state SET
-          baseline_revision=?, baseline_used_bytes=?, total_bytes=?, unit_base=?, baseline_at_ms=?, valid_until_ms=?,
-          baseline_rx=?, baseline_tx=?, status=?, reason=?, last_received_ms=?, last_boot_ms=?, last_rx=?, last_tx=?,
-          accumulated_rx=?, accumulated_tx=?, updated_ms=?
-        WHERE node_id=? AND baseline_revision=? AND last_received_ms=? AND updated_ms=? AND status=?`,
-      ).bind(
-        state.baseline_revision,
-        state.baseline_used_bytes,
-        state.total_bytes,
-        state.unit_base,
-        state.baseline_at_ms,
-        state.valid_until_ms,
-        state.baseline_rx,
-        state.baseline_tx,
-        state.status,
-        state.reason,
-        state.last_received_ms,
-        state.last_boot_ms,
-        state.last_rx,
-        state.last_tx,
-        state.accumulated_rx,
-        state.accumulated_tx,
-        state.updated_ms,
-        nodeId,
-        existing.baseline_revision,
-        existing.last_received_ms,
-        existing.updated_ms,
-        existing.status,
-      ).run() as D1RunResult
+    ? await replaceTrafficState(db, existing, state) as D1RunResult
     : await db.prepare(
         `INSERT INTO cfsm_traffic_state (
           node_id, baseline_revision, baseline_used_bytes, total_bytes, unit_base, baseline_at_ms, valid_until_ms,

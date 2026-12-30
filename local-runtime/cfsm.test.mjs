@@ -1055,5 +1055,64 @@ const deferred = () => { let resolve; const promise = new Promise(r => { resolve
   }), onlyRetiredEnv)).status, 503);
 }
 
+// Monthly rollover through the authenticated report and public node-list paths.
+{
+  const { monthlyTrafficPeriod } = await import("../worker/cfsm-traffic.ts");
+  const firstReset = "2026-12-31T10:47:58+08:00";
+  const start = Date.parse(firstReset);
+  assert.equal(monthlyTrafficPeriod(firstReset, start - 1), undefined);
+  assert.equal(monthlyTrafficPeriod("2026-12-31T10:47:58", start), undefined);
+  for (const february of ["2027-02-28", "2028-02-29"]) {
+    const reset = Date.parse(february + "T10:47:58+08:00");
+    assert.equal(monthlyTrafficPeriod(firstReset, reset - 1).end, reset);
+    assert.deepEqual(monthlyTrafficPeriod(firstReset, reset), {
+      start: reset,
+      end: Date.parse(february.slice(0, 4) + "-03-31T10:47:58+08:00"),
+    });
+  }
+
+  const node = { id: "monthly-test", name: "COGENT-US", secret: "monthly-test-secret" };
+  const monthlyEnv = {
+    CLIENT_LATENCY_DB: d1,
+    CFSM_NODES: JSON.stringify([node]),
+    COGENT_US_TRAFFIC_RESET_AT: firstReset,
+  };
+  db.prepare(`INSERT INTO cfsm_traffic_state VALUES
+    (?, 1, 2240000000, 100000000000, 1000, ?, ?, '5', '9', 'expired', 'period_ended',
+     ?, NULL, '99', '100', 94, 91, ?)`).run(node.id, start - 100000, start - 5000, start - 6000, start - 5000);
+  const report = metrics => cfsmReport(new Request("https://example.test/api/cfsm/report", {
+    method: "POST", body: JSON.stringify({ id: node.id, secret: node.secret, metrics }),
+  }), monthlyEnv);
+  const current = () => db.prepare("SELECT * FROM cfsm_traffic_state WHERE node_id=?").get(node.id);
+  const originalNow = Date.now;
+  try {
+    Date.now = () => start - 1;
+    await report({ net_rx: 100, net_tx: 110 });
+    assert.equal(current().status, "expired");
+    Date.now = () => start;
+    await report({ net_rx: 101 });
+    assert.equal(current().baseline_revision, 1);
+    await Promise.all([report({ net_rx: 101, net_tx: 120 }), report({ net_rx: 101, net_tx: 120 })]);
+    assert.equal(current().baseline_revision, 2);
+    assert.equal(current().baseline_used_bytes, 0);
+    Date.now = () => start + 60000;
+    await report({ net_rx: 111, net_tx: 140 });
+    const [server] = (await (await cfsmNodes(monthlyEnv)).json()).servers;
+    assert.equal(server.cfsm_traffic_reset_day, 31);
+    assert.equal(server.cfsm_traffic_reset_time, "10:47:58");
+    assert.equal(server.cfsm_traffic.status, "active");
+    assert.equal(server.cfsm_traffic.estimated_used_bytes, 30);
+    assert.equal(server.cfsm_traffic.total_bytes, 100000000000);
+    assert.equal(server.cfsm_traffic.valid_until, "2027-01-31T02:47:58.000Z");
+    Date.now = () => Date.parse(server.cfsm_traffic.valid_until);
+    await report({ net_rx: 1, net_tx: 2 });
+    assert.equal(current().baseline_revision, 3);
+    assert.equal(current().accumulated_rx, 0);
+    assert.equal(current().valid_until_ms, Date.parse("2027-02-28T02:47:58Z"));
+  } finally {
+    Date.now = originalNow;
+  }
+}
+
 db.close();
 console.log("PASS cfsm migration, protocol, authentication and history");
